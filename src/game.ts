@@ -68,6 +68,8 @@ import { Magazines } from './magazine';
 import { WONDER_PREFIX, corridorMonsters, normBearing, toWorld } from './sim/field';
 import { TrailReveal } from './trail-reveal';
 import { timeScale } from './sim/pacing';
+import { YardSkills } from './sim/yard-skills';
+import { endHorde, timedRaids } from './sim/progress';
 import { applySiege, applyDragonFire, applyRaidResult, applyRunResult, buyNode, canBuy, canPullAlarm, flipAlarm, newProgress, pullAlarm, raidReady, setMain, raidNotice, tickRaid, woundDragon, type RaidNoticeState } from './sim/progress';
 import { projectileHeight, shotLife } from './sim/projectiles';
 import { Rng } from './sim/rng';
@@ -94,7 +96,7 @@ import { FrenzyFx } from './render/frenzy-fx';
 import { AUTO_FIRE_RATIO, MAX_BACKGROUND_SHOTS, autoShotSlots, computeStats, unlockedClasses } from './sim/stats';
 import { classOf, copies, hasFacing, itemOf, ownedInstances } from './sim/instances';
 import { CLASS_ORDER, ITEM_ORDER, type ClassId, type DragonFlight, type Placeable, type FoeId, type LandmarkDef, type Launch, type Monster, type WonderId, type PartyStats, type Progress, type Projectile, type ShotClass, type SimEvent } from './sim/types';
-import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, type BeatPhase } from './spectacle';
+import { LaunchBeat, TRIO_FINISH, beatSeconds, breaking, cutActProgress, hasTeamCut, spectacleTier, volleyDelay, FOUR_STRIKE, type BeatPhase } from './spectacle';
 import { bearingDelta, boostText, CLASS_LABEL, Hud } from './ui/hud';
 import { WorldMap } from './ui/world-map';
 import { SHOT_REVEAL, loadFog, type Fog } from './sim/fog';
@@ -295,6 +297,8 @@ interface RunState {
   climb?: number;
   /** 카메라를 마당에 둔 채 쏜 공격. windup: 휘둘러 내보내기까지 남은 초 */
   fromYard?: boolean;
+  /** 마당에서 튕긴 화살 */
+  bounced?: true;
   windup?: number;
   /** 기술이 다하기 직전의 빠르기(m/s): 끝난 뒤에도 카메라 구도를 지킨다 */
   speed: number;
@@ -391,6 +395,9 @@ export class Game {
   private strikeAt = STRIKE_AT;
   /** 발사 박자에서 sim의 기술이 출발하는 때(초). 3인의 마무리만 휘두르는 때보다 늦다 */
   private launchAt = STRIKE_AT;
+  /** 넷이 함께 쏘는 컷인이 곧바로 비행으로 이어진다 */
+  private joint = false;
+  private struckAt = -1;
   private readonly beastFlight = new BeastFlight();
   /** 지금 비추는 신수의 번째(바뀌는 순간 화면을 친다) */
   private beastShot = -1;
@@ -436,6 +443,7 @@ export class Game {
   private priestVisit = -1;
   private priestCasting = 0;
   private readonly yardGrenades: YardGrenades;
+  private readonly yardSkills: YardSkills;
   private companionRuns: { run: RunState; stepper: FixedStepper }[] = [];
   private readonly stowGate = new StowGate();
   /** 지난 프레임의 습격 예고 단계(뿔피리를 한 번만 울리려고) */
@@ -734,6 +742,29 @@ export class Game {
     };
     this.yardGrenades = new YardGrenades(this.data);
     this.yardGrenades.onStrike = this.turrets.onStrike;
+    this.yardSkills = new YardSkills(this.data);
+    this.yardSkills.onStrike = this.turrets.onStrike;
+    this.yardSkills.onKnight = (e) => { if (this.flow.mode === 'yard') this.effects.onEvent(e, []); };
+    this.yardSkills.onBounce = (x0, y0, x1, y1) => {
+      if (this.flow.mode !== 'yard' || Math.hypot(x1, y1) > 200) return;
+      this.effects.bounced(x0, y0, x1, y1);
+      const { volume, pan } = this.yardSound(x1, y1);
+      this.audio.play('slice', .05 * volume, 1.9, pan);
+    };
+    this.yardSkills.spawn = (launch, stats) => {
+      if (this.companionRuns.length >= MAX_COMPANION_RUNS) return undefined;
+      const sim = this.worldRun(launch, stats, [], this.progress.landmarksDone, ordinaryTarget);
+      const run = this.yardRunState(sim, launch, stats);
+      run.bounced = true;
+      this.companionRuns.push({ run, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME) });
+      return sim;
+    };
+    this.siege.onHorde = (held) => {
+      if (held === null) { this.hud.cheer('Big raid!', 'They pour down every open road', true); this.audio.play('raidHorn', .6); return; }
+      endHorde(this.progress, held, this.data);
+      if (held) { this.hud.cheer('Raid held off!', '', false); this.audio.play('best', .5); }
+      this.save();
+    };
     this.turrets.settle(this.world.yardSolids());
     this.party.stations = this.turrets.posts;
     this.party.slide = (x, y) => this.turrets.slide(x, y);
@@ -1163,7 +1194,7 @@ export class Game {
     if (this.halted) dt = Math.min(dt, HALTED_DT);
     this.playTime += dt;
     if (mode === 'tree') return;          // 트리가 열린 동안 게임은 멈춘다(집 정리 시간도)
-    if (mode === 'yard' || mode === 'run') tickRaid(this.progress, dt, this.data);
+    if ((mode === 'yard' || mode === 'run') && this.alarmed) tickRaid(this.progress, dt, this.data);
     this.dragonFrame(dt, mode);
     this.fxDt = dt;
     this.goldRate.tick(dt);
@@ -1220,7 +1251,7 @@ export class Game {
     if (this.flow.mode === 'yard') {
       hud.sweep = this.scrubbing ? this.swept : undefined;
       hud.cursor = this.rig.free ? this.cursor : null;
-      if (this.stats.holdFire && !this.scrubbing) hud.rounds = this.magazines.view(this.stats.main, this.stats);
+      if (!this.scrubbing && !this.catReady) hud.rounds = this.magazines.view(this.stats.main, this.stats);
       hud.fronts = this.siege.roads.map((x) => x.bearing);
       hud.frontAge = this.siege.roadAge;
     }
@@ -1264,7 +1295,7 @@ export class Game {
       hud.onBox ||= this.boxByAim() || (this.stats.main === 'archer' && !this.pick.joined.length && this.beeUnderAim() !== null);
     }
     // 다음 습격 예고. 1분 안으로 들어서는 순간에만 뿔피리가 울린다(저장을 불러온 직후에는 울리지 않는다)
-    hud.raidNotice = raiding || this.progress.dragon || !this.population.canRaid ? null : raidNotice(this.progress, this.data);
+    hud.raidNotice = raiding || !this.alarmed || this.progress.dragon || !this.population.canRaid ? null : raidNotice(this.progress, this.data);
     if (this.raidNoticed === 'calm' && hud.raidNotice?.state === 'soon') this.audio.play('raidHorn', .45);
     this.raidNoticed = hud.raidNotice?.state ?? null;
     const p = this.progress;
@@ -1630,7 +1661,7 @@ export class Game {
   /** 집 둘레의 마물과 포탑 */
   private besiege(dt: number): void {
     const p = this.progress, { siege } = this;
-    if (siege.step(dt, this.visitors, this.stats, { cleaning: p.cleanup.remaining > 0, held: this.raidHeld, dragon: !!p.dragon && !this.dragonDown, miner: !!p.miner })) {
+    if (siege.step(dt, this.visitors, this.stats, { pending: p.raidPending && !this.alarmRing, cleaning: p.cleanup.remaining > 0, held: this.raidHeld, dragon: !!p.dragon && !this.dragonDown, miner: !!p.miner })) {
       applySiege(p, unlockedClasses(p, this.data), this.data, new Rng(0x51e6e ^ Math.floor(this.playTime * 7)));
       this.save();
       this.refreshParty();
@@ -1639,6 +1670,9 @@ export class Game {
     this.audio.yard(raiders, siege.biting, this.rig.view);
     if (raiders) this.companionSim.wake();
     this.turrets.sync(this.stats);
+    this.visitors.setSofas(this.turrets.sofas);
+    for (const e of this.yardSkills.step(dt, this.visitors, this.stats, this.truce)) if (e.type === 'kill') { this.progress.gold += e.gold; this.goldRate.add(e.by, e.gold); }
+    this.raidScorch.update(this.yardSkills.fires.patches, this.turrets.time);
     for (const e of this.turrets.step(dt, this.visitors, this.stats, this.truce)) {
       this.raidItems.onEvent(e, this.turrets.time);
       if (e.type === 'kill') this.progress.gold += e.gold;
@@ -1656,7 +1690,8 @@ export class Game {
     const items = this.data.balance.raid.items, wet = sprinklerSpec(items, this.stats.items?.sprinkler ?? 0, this.stats.device).radius;
     const alarm = clockSpec(items, this.stats.items?.clock ?? 0, this.stats.device).radius;
     this.raidItems.keep(this.turrets.turrets.map((t) => t.key));
-    for (const t of this.turrets.turrets) this.raidItems.place(t.key, { x: t.x, y: t.y, facing: t.facing, radius: t.item === 'sprinkler' ? wet : t.item === 'clock' ? alarm : undefined });
+    for (const t of this.turrets.turrets) this.raidItems.place(t.key, { x: t.x, y: t.y, facing: t.facing,
+      span: t.item === 'sofa' ? { x: t.x, y: t.y, along: t.facing + Math.PI / 2, length: this.turrets.sofaLength } : undefined, radius: t.item === 'sprinkler' ? wet : t.item === 'clock' ? alarm : undefined });
     this.raidItems.update(dt, !this.truce, this.turrets.time, { raidersAt: () => 0, itemTimer: (i, n) => this.turrets.itemTimer(i, n, this.stats.device) },
       (x, y) => {
         const { volume, pan } = this.yardSound(x, y);
@@ -1672,13 +1707,13 @@ export class Game {
     this.rapidNext ||= s.shootPressed;
     const me = this.stats.main, hold = !!this.stats.holdFire, cat = this.catReady;
     // 다 쏘고 채우는 동안에는 누르고만 있으면 쉬고, 새로 누를 때마다 한 발씩 나간다. 채우기는 끊기지 않는다
-    const empty = !cat && hold && this.magazines.rounds(me, this.stats) === 0;
+    const empty = !cat && this.magazines.rounds(me, this.stats) === 0;
     if (empty && !this.rapidNext) return null;
     if ((!(hold && s.shooting) && !this.rapidNext) || this.rapidWait > 0) return null;
     const { ratio } = this.data.balance.input.rapid, chargeRatio = Math.max(ratio, this.rapidRatio);
-    if (!cat && hold && !empty && chargeRatio <= ratio + .02) this.magazines.spend(me);
+    if (!cat && !empty && chargeRatio <= ratio + .02) this.magazines.spend(me);
     this.rapidNext = false;
-    this.rapidWait = this.magazines.gap(me, this.stats);
+    this.rapidWait = this.magazines.gap(me, this.stats) * (empty ? Magazines.TIRED : 1);
     return { bearing: this.aim, chargeRatio, pitch: this.pitch, rapid: true };
   }
 
@@ -1929,6 +1964,7 @@ export class Game {
     const launch: Launch = { auto: true, ox, oy, bearing, chargeRatio: this.stats.autoCharge ?? AUTO_FIRE_RATIO, pitch: 0, atDragon: true, boost: this.stats.relic?.boostAlly };
     const sim = this.worldRun(launch, stats, [], this.progress.landmarksDone, ordinaryTarget);
     sim.softenOnDragon(this.data.balance.dragon.ally);
+    this.yardSkills.sharpen(sim, launch, stats);
     const run = this.yardRunState(sim, launch, stats);
     if (this.party.prey && !this.turrets.posts.has(cls)) run.climb = this.world.wonders.dragon.rise(ox, oy);
     this.companionRuns.push({ run, stepper: new FixedStepper(1 / this.data.balance.simHz, MAX_STEPS_PER_FRAME) });
@@ -1952,8 +1988,14 @@ export class Game {
       if (sim.finished) { this.companionRuns = this.companionRuns.filter(y => y !== x); this.settleCompanion(r); continue; }
       r.flown += dt;
       r.scale = timeScale(sim.leadDistance(), r.stats.flightSpeed, r.realElapsed, this.data.balance);
+      // 튕긴 화살은 처음부터 마당 화살의 빠르기로 뻗는다
+      if (r.bounced && sim.leadDistance() < YARD_SEEN) r.scale = Math.max(r.scale, yardShotSpeed(r.stats.main) / r.stats.flightSpeed);
       const n = x.stepper.advance(dt, r.scale);
-      for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) this.onStowedEvent(r, e, true);
+      for (let i = 0; i < n && !sim.finished; i++) {
+        const events = sim.step(x.stepper.step);
+        for (const e of events) this.onStowedEvent(r, e, true);
+        this.yardSkills.after(sim, r.launch, r.stats, events, this.visitors);
+      }
       if (n) this.checkDragon(r);
       this.effects.trackTerrain(sim.projectiles, r.stats);
     }
@@ -2010,7 +2052,7 @@ export class Game {
   private companionVisuals(run: RunState): Projectile[] {
     return this.seenShots(run).map((p) => {
       const cls = p.cls as ClassId, full = p.cls === 'union' ? 0 : run.stats[cls].halfWidth, first = p.cls === 'union' ? 0 : this.data.classes[cls].halfWidth;
-      const k = full > first ? (first + (full - first) * THREE.MathUtils.smoothstep(p.d, COMPANION_GROW_FROM, COMPANION_GROW_TO)) / full : 1;
+      const k = !run.bounced && full > first ? (first + (full - first) * THREE.MathUtils.smoothstep(p.d, COMPANION_GROW_FROM, COMPANION_GROW_TO)) / full : 1;
       return { ...p, slope: run.climb ?? p.slope, width: k < 1 || p.width !== undefined ? (p.width ?? full) * k : undefined };
     });
   }
@@ -2196,8 +2238,10 @@ export class Game {
   }
 
   /** 습격 알람은 마당에서 다른 창이 없을 때만 만진다. */
+  /** 자명종이 간다: 덤벼 올 길이 열려 있어야 한다 */
+  private get alarmed(): boolean { return timedRaids(this.data) && (this.data.balance.raid.enabled || this.siege.roads.length > 0); }
   private alarmInReach(): boolean {
-    return this.flow.mode === 'yard' && !this.title && !this.worldMap.isOpen && !this.codex.isOpen;
+    return this.alarmed && this.flow.mode === 'yard' && !this.title && !this.worldMap.isOpen && !this.codex.isOpen;
   }
 
   /** 습격 알람을 끄거나 켠다. */
@@ -2209,7 +2253,7 @@ export class Game {
 
   /** 검기가 고블린에 맞았다: 습격이 1분 가까워진다. 집에 닿으면 잠깐 울리고 바로 온다. */
   private pullRaid(): void {
-    if (!this.population.canRaid || !pullAlarm(this.progress, this.data)) return;
+    if (!this.alarmed || !this.population.canRaid || !pullAlarm(this.progress, this.data)) return;
     this.audio.play('hit', .4, .9);
     if (this.progress.raidPending) {
       this.alarmRing = .9;
@@ -2471,7 +2515,12 @@ export class Game {
       this.stepper.prime();   // 내지르는 순간 바로 나간다
       this.effects.solo.begin(this.stats.main, launch.ox, launch.oy, launch.bearing, this.effects.growthOf(this.stats.main), open.includes(this.stats.main) ? stats.union.spiritLevels : undefined);
     }
-    this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : full && !union ? SOLO_HOLD : beat, union !== null);
+    // 넷이 이미 함께 공격했으니 발사 동작을 다시 기다리지 않는다. 신수가 없으면 곧바로 비행으로 이어진다
+    const { gathers, resumes } = this.spectacle.cutIn, struck = full && !!union && gathers;
+    this.joint = struck && !resumes;
+    if (this.joint) { this.launchAt = 0; this.strikeAt = STRIKE_AT; }
+    this.struckAt = -1;
+    this.beat.start(struck && (squadRush || this.joint) ? squadRush ? 0 : .16 : squadRush ? Math.min(beat, STRIKE_AT + .13) : full && !union ? SOLO_HOLD : beat, union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
     this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined, stats.union.spiritLevels);
     this.beastShot = -1;
@@ -2490,6 +2539,18 @@ export class Game {
   }
 
   // ---------- 고양이 달리기 ----------
+
+  /** 넷이 함께 쏘는 장면: 저마다의 공격 소리, 금 가는 소리, 숨죽이는 소리, 깨지는 소리 */
+  private strikeSounds(now: number): void {
+    const was = this.struckAt;
+    this.struckAt = now;
+    if (now < 0) return;
+    const passed = (at: number): boolean => was < at && now >= at;
+    if (passed(FOUR_STRIKE.hit)) { for (const c of CLASS_ORDER) this.audio.play(c, .42); this.audio.play('pulse', .5, .9); }
+    if (passed(FOUR_STRIKE.hit + .03)) { this.audio.play('wardCrack', .75, .9); this.rig.shake(.8); }
+    if (passed(FOUR_STRIKE.gathered - .12)) this.audio.play('lightSwallow', .5, 1.3);
+    if (passed(FOUR_STRIKE.burst - .02)) { this.audio.play('blast', .7, .7); this.audio.play('wardShatter', .75, 1); this.rig.shake(1); }
+  }
 
   /** 고양이를 겨눈 쪽으로 내보낸다. 덜 모았으면 앞마당을 한 번 덮치고 온다. */
   private startCatRun(bearing: number, chargeRatio: number): void {
@@ -2650,7 +2711,8 @@ export class Game {
       if (now !== null && before < IGNITE_DIVE && now >= IGNITE_DIVE) this.audio.play('rush', .45, .85);
       if (now !== null && before < IGNITE_GLARE && now >= IGNITE_GLARE) { this.audio.play('pulse', .4, 1.5); this.rig.shake(.35); }
     }
-    if (cut.active) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
+    if (cut.gathers) this.strikeSounds(cut.strikeAge);
+    if (cut.active && cut.elapsed >= 0) this.sounds.cut(cut.count, cutActProgress(cut.count, cut.progress));
     if (wasCut && !this.spectacle.cutting) {
       this.party.setCharge(0);
       this.input.setTouchButtons({ fire: (this.stats.barrage ?? 0) > 0 });
@@ -2834,7 +2896,7 @@ export class Game {
     const cut = this.spectacle.cutIn;
     if (cut.active && cut.out <= 0 && !breaking(cut.count, cutActProgress(cut.count, cut.progress))) { c.ignition(cut.ignition, dt); return true; }
     // 네 칸 컷인은 정면으로 달려 나오는 신수에 그대로 이어지므로 발사 장면을 따로 찍지 않는다
-    if (this.beat.holdsYard && !this.spectacle.squadTransition) {
+    if (this.beat.holdsYard && !this.joint && !this.spectacle.squadTransition) {
       const t = this.beat.phase === 'beat' ? this.beat.elapsed : -cut.remaining, lead = c.assault;
       c.release(t, this.strikeAt, dt);
       const passed = (at: number): boolean => t >= at && t - dt < at;
@@ -3662,6 +3724,7 @@ export class Game {
     // 실제 세계의 개체를 날아간 만큼 이어 불러온다(본 화면의 판과 같다)
     const sim = this.worldRun(launch, stats, [], done);
     if (!automatic && !launch.sky && (stats.main === 'sword' || stats.main === 'archer')) sim.quota = this.hitsOf(launch.chargeRatio);
+    this.yardSkills.sharpen(sim, launch, stats);
     const run = this.yardRunState(sim, launch, stats);
     run.fromYard = true;
     // 직접 쏜 검기와 화살은 무기를 휘두르는 순간에 나간다
@@ -3701,7 +3764,11 @@ export class Game {
         // 마당에서 보이는 동안은 쏘는 순간 빠르게 뻗는다
         if (r.fromYard && (r.launch.sky || sim.leadDistance() < YARD_SEEN)) r.scale = Math.max(r.scale, yardShotSpeed(r.stats.main) / r.stats.flightSpeed);
         const n = x.stepper.advance(dt, r.scale);
-        for (let i = 0; i < n && !sim.finished; i++) for (const e of sim.step(x.stepper.step)) this.onStowedEvent(r, e);
+        for (let i = 0; i < n && !sim.finished; i++) {
+          const events = sim.step(x.stepper.step);
+          for (const e of events) this.onStowedEvent(r, e);
+          if (r.fromYard) this.yardSkills.after(sim, r.launch, r.stats, events, this.visitors);
+        }
         if (n) { this.checkDragon(r); this.trackLead(r); this.beeStruck(r); }
         r.speed = r.stats.flightSpeed * r.scale;
         this.effects.trackTerrain(sim.projectiles, r.stats);
@@ -3844,7 +3911,7 @@ export class Game {
     if (this.progress.foePending === 'knights' || this.progress.foePending === 'allKnights') {
       return !this.progress.dragon && this.progress.cleanup.remaining <= 0;
     }
-    return raidReady(this.progress) && this.population.canRaid && !this.visitors.royalAttack;
+    return this.data.balance.raid.enabled && raidReady(this.progress) && this.population.canRaid && !this.visitors.royalAttack;
   }
 
   private startHeldRaid(): void {

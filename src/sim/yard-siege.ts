@@ -14,7 +14,7 @@ export interface Road { bearing: number; reach: number; waveIn?: number; age?: n
 const SAME_ROAD = .4;
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export interface SiegeFrame { cleaning: boolean; held: boolean; dragon: boolean; miner: boolean }
+export interface SiegeFrame { /** 자명종의 고블린이 집에 닿았다 */ pending?: boolean; cleaning: boolean; held: boolean; dragon: boolean; miner: boolean }
 
 export class YardSiege {
   readonly rails = new YardRails();
@@ -30,6 +30,10 @@ export class YardSiege {
   /** 새 길이 생긴 지 지난 시간(초) */
   roadAge = 9;
   onRail?: (rail: number) => void;
+  /** 큰 습격이 끝나기까지 남은 초. 아니면 0 */
+  horde = 0;
+  /** 큰 습격이 시작됐다(null), 막아 냈다(true), 집이 털렸다(false) */
+  onHorde?: (held: boolean | null) => void;
   onCue?: (cue: 'bite' | 'rail' | 'fall') => void;
   onThorn?: (e: SimEvent & { type: 'kill' }, m: Monster) => void;
   private bitten = 0;
@@ -63,11 +67,24 @@ export class YardSiege {
     yard.others = t.others[band];
     yard.columnSize = t.column[band];
     yard.roads = this.roads;
+    // 큰 습격: 마지막에 뚫은 길만이 아니라 열린 길 모두에서 고르게 몰려온다
+    const big = b.visitors.horde;
+    let most = t.most[band], rate = 1;
+    if (this.horde > 0) {
+      most *= big.most;
+      rate = big.rate;
+      yard.others = 1 - 1 / Math.max(1, this.roads.length);
+      yard.columnSize = Math.floor(yard.columnSize * big.column);
+    }
+    if (big.on && !b.raid.enabled && !f.dragon && !f.held && !yard.royalAttack && !f.cleaning) {
+      if (this.horde > 0) { if ((this.horde -= dt) <= 0) this.endHorde(true); }
+      else if (f.pending && this.roads.length) { this.horde = big.seconds; this.wait = Math.max(this.wait, t.grace); this.next = 0; this.onHorde?.(null); }
+    }
     if (f.cleaning) { this.bitten = this.wait = 0; this.house = 1; yard.callOff(); return false; }
     this.wait += dt;
     if (f.held || f.dragon || (this.wait < t.grace && !yard.royalAttack)) return false;
     // 무엇을 하고 있든 늘 같은 속도로 몰려온다(무리로 오면 그 수만큼 다음까지 쉰다)
-    if (this.wait >= t.grace && (this.next -= dt) <= 0) this.next = yard.enlist(Math.round(grow(2, t.most[band]))) ? t.every / Math.max(.15, surge) * yard.sent : .5;
+    if (this.wait >= t.grace && (this.next -= dt) <= 0) this.next = yard.enlist(Math.round(grow(2, most))) ? t.every / rate / Math.max(.15, surge) * yard.sent : .5;
     this.biting = yard.bite(this.rails, dt, b.yardRadius + .9, b.houseRadius + 1.1);
     for (const i of yard.broken) { this.onRail?.(i); this.onCue?.('rail'); }
     this.bitten = Math.max(0, this.bitten + yard.gnaw * dt - (t.mend + (f.miner ? t.dwarves : 0)) * dt);
@@ -91,8 +108,10 @@ export class YardSiege {
     this.bitten = this.biting = this.wait = 0;
     this.house = this.shudder = 1;
     this.onCue?.('fall');
+    if (this.horde > 0) this.endHorde(false);
     return true;
   }
+  private endHorde(held: boolean): void { this.horde = 0; this.onHorde?.(held); }
 
   /** 모아 쏜 공격이 끝났다. 안개가 걷힌 그 줄기가 길이 되어 마물이 몰려온다. */
   provoke(at: { ox: number; oy: number; bearing: number }, reach: number, blocked = false): void {

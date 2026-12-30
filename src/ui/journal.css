@@ -26,6 +26,7 @@ body .hud-crosshair.charging::before {
   background: conic-gradient(#8aff98 var(--reload), transparent 0); mask:radial-gradient(closest-side,transparent 82%,black 85%);
 }
 body .hud-crosshair { box-sizing: border-box; filter:drop-shadow(0 1px 1px #17132a) drop-shadow(0 0 1px #28192d); opacity:.96; }
+body .hud-crosshair.spent { opacity:.5; }
 body .hud-crosshair.charging::before { inset:-10px; background:conic-gradient(var(--foil) var(--charge),#21173155 0); }
 body .hud-crosshair.full::before { background:#fff5b7; }
 body .hud-crosshair.targeted { border-color:#ffca38; box-shadow: 0 0 0 2px var(--ink); }

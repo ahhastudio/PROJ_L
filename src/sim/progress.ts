@@ -134,8 +134,11 @@ export function raidInterval(cleared: number, data: GameData): number {
 }
 
 /** 마당과 일반 공격 중에만 호출한다. 용이 날아오는 동안은 멈춘다. 한 번 예약하면 방어가 끝날 때까지 중복 예약하지 않는다. */
+/** 자명종이 시간제 습격을 센다(습격 모드나 마당의 큰 습격) */
+export const timedRaids = (data: GameData): boolean => data.balance.raid.enabled || data.balance.visitors.horde.on;
+
 export function tickRaid(p: Progress, dt: number, data: GameData): void {
-  if (dt <= 0) return;
+  if (dt <= 0 || !timedRaids(data)) return;
   p.raidRest = Math.max(0, p.raidRest - dt);
   if (p.raidPending || p.dragon || alarmSilent(p)) return;
   const delay = raidInterval(p.raidsCleared, data);
@@ -169,6 +172,15 @@ export function pullAlarm(p: Progress, data: GameData): boolean {
   p.raidElapsed = Math.min(delay, p.raidElapsed + data.balance.raid.pull);
   if (p.raidElapsed + 1e-8 >= delay) p.raidPending = true;
   return true;
+}
+
+/** 마당의 큰 습격이 끝났다. 집이 버텼으면 막아 낸 것으로 세고, 자명종은 처음부터 다시 간다. */
+export function endHorde(p: Progress, held: boolean, data: GameData): void {
+  p.raidSeen = true;
+  p.raidPending = false;
+  p.raidElapsed = 0;
+  p.raidRest = data.balance.raid.rest;
+  if (held) p.raidsCleared++;
 }
 
 export function raidReady(p: Progress): boolean {

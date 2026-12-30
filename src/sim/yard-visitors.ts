@@ -6,7 +6,8 @@ import { Rng } from './rng';
 import { monsterGold, monsterHp } from './spawn';
 import type { GameData, Monster, VisitorTuning } from './types';
 import { bearingOff, RAILS, railAt, type YardRails } from './yard-rails';
-import { board, BRACE_SECONDS, carry, freshMarch, gait, saddle, stack, stillMarch, type March } from './yard-march';
+import { board, BRACE_SECONDS, carry, freshMarch, gait, saddle, soften, stack, stillMarch, type March } from './yard-march';
+import { around, noWoes, slides, sofaBlocks, type SofaLine, type Woes } from './yard-hazards';
 
 export type VisitorPose = 'walk' | 'wait' | 'sit' | 'chat' | 'taunt' | 'sleep' | 'startle' | 'flee' | 'bash';
 export interface Visitor {
@@ -28,7 +29,7 @@ export interface Visitor {
 /** 들이받는 한 번의 길이(초)와, 그 가운데 부딪히는 때 0..1 */
 export const SWING_SECONDS = .95, SWING_HIT = .58;
 
-export interface Guest extends Visitor, March {
+export interface Guest extends Visitor, March, Woes {
   /** 자리 방위와 그 방위를 따라 잰 거리: range는 지금, home은 자리. lateral은 그 선에서 옆으로 벗어난 거리. */
   angle: number;
   home: number;
@@ -145,6 +146,11 @@ export class YardVisitors {
   gnaw = 0;
   readonly biters: Monster[] = [];
   readonly broken: number[] = [];
+  /** 유탄에 느려진 마물이 더 받는 피해 몫(심판) */
+  judgment = 0;
+  /** 피해 걸을 것: 큰 소품(props)과 그 위에 더한 소파 */
+  private obstacles: readonly Obstacle[];
+  private sofas: readonly SofaLine[] = [];
   private room = 0;
   private watching = false;
   private nextWatcher = 0;
@@ -152,8 +158,9 @@ export class YardVisitors {
   private nextStep = 0;
   private leaveIn = 0;
 
-  constructor(private readonly data: GameData, private readonly obstacles: Obstacle[] = [],
+  constructor(private readonly data: GameData, private readonly props: Obstacle[] = [],
     private readonly population?: Population, saved?: PopulationSave) {
+    this.obstacles = props;
     this.tune = data.balance.visitors;
     this.inner = data.balance.yardRadius + 2.6;
     this.watch = this.tune.home.watch;
@@ -171,7 +178,7 @@ export class YardVisitors {
       monster: this.placeholder(slot), angle: 0, home: 0, range: 0, lateral: 0,
       pace: 1, march: 3, pose: 'wait', phase: 0, yaw: 0, hop: 0, speed: 0, mood: 0, napDelay: 0,
       escapeSpeed: 5, alert: false, alertTime: 0, wander: 0, weave: 0, weaveWidth: 0, spread: 0, delay: 0,
-      stride: 1, raider: false, leaving: false, queued: false, seat: -1, gate: 0, from: 0, post: -1, slow: 1, wet: 0, ...freshMarch(this.rng),
+      stride: 1, raider: false, leaving: false, queued: false, seat: -1, gate: 0, from: 0, post: -1, slow: 1, wet: 0, ...noWoes(), ...freshMarch(this.rng),
     };
   }
 
@@ -937,7 +944,7 @@ export class YardVisitors {
     g.slow = 1;
     g.wet = 0;
     g.hush = undefined;
-    Object.assign(g, freshMarch(this.rng));
+    Object.assign(g, noWoes(), freshMarch(this.rng));
     g.alertTime = g.wander = g.speed = g.hop = 0;
     g.yaw = at.angle + Math.PI;
     this.locate(g);
@@ -1114,6 +1121,7 @@ export class YardVisitors {
     }
     for (const [i, g] of this.guests.entries()) {
       if (g.hush && (g.hush.left -= dt) <= 0) g.hush = undefined;
+      g.monster.vulnerable = g.hush ? 1 + this.judgment : 1;
       if (!g.monster.alive || g.mount) continue;      // 타고 오는 몸은 태운 몸이 움직인 뒤에 옮긴다
       g.phase += dt;
       g.hop = 0;
@@ -1134,6 +1142,7 @@ export class YardVisitors {
         this.escape(g, dt);
         continue;
       }
+      if (slides(g, dt, (x) => this.reframe(x, x.angle, x.home))) continue;
       if (g.raider && g.seat >= 0 && !g.alert && this.circle(g, dt)) continue;
       if (g.raider && g.post >= 0 && !g.alert && (g.brace <= 0 || g.range - g.home <= 1) && this.skirt(g, dt)) continue;
       let forward = g.range - g.home;
@@ -1228,8 +1237,20 @@ export class YardVisitors {
       }
       g.yaw += Math.atan2(Math.sin(yaw - g.yaw), Math.cos(yaw - g.yaw)) * (1 - Math.exp(-dt * 11));
       this.locate(g);
+      if (this.sofas.length && g.range - g.home > .5) around(g.monster, this.sofas);
     }
     carry(this.guests, dt, this.time, (g) => { if (charging) this.alert(g, x, y, bearing); }, (g) => this.reframe(g, g.angle, g.home));
+    soften(this.guests, dt);
+  }
+
+  /** 울타리 밖의 소파를 놓는다. 소파 앞의 울타리에는 설 수 없고, 걸어오던 마물은 옆으로 돌아간다. */
+  setSofas(sofas: readonly SofaLine[]): void {
+    if (JSON.stringify(sofas) === JSON.stringify(this.sofas)) return;
+    this.sofas = sofas;
+    this.obstacles = [...this.props, ...sofaBlocks(sofas)];
+    // 울타리 자리를 다시 매기고, 맡았던 자리는 내려놓아 새로 고르게 한다
+    this.fenceLine = 0;
+    for (const g of this.guests) if (g.post >= 0) { g.post = -1; this.reframe(g, Math.atan2(g.monster.wx, g.monster.wy), g.home); }
   }
 
   /**

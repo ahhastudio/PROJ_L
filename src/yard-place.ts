@@ -10,7 +10,7 @@ import type { ClassId } from './sim/types';
 import { CLASS_LABEL } from './ui/hud';
 
 const REACH = 26;
-const NAMES: Record<string, string> = { pillow: 'Pillow Cannon', clock: 'Alarm Clock', fan: 'Fan', sprinkler: 'Sprinkler' };
+const NAMES: Record<string, string> = { pillow: 'Pillow Cannon', clock: 'Alarm Clock', fan: 'Fan', sprinkler: 'Sprinkler', sofa: 'Sofa Barricade' };
 interface Thing { key: string; x: number; y: number }
 
 export class YardPlace {
@@ -51,7 +51,7 @@ export class YardPlace {
   drop(): void { this.drag = this.turn = null; this.wasDown = false; this.tip.classList.remove('on'); this.arrow.hidden = true; }
 
   private direction(key: string) {
-    return this.gear.posts.get(key as ClassId) ?? this.gear.turrets.find(t => t.key === key && (t.item === 'fan' || t.item === 'pillow'));
+    return this.gear.posts.get(key as ClassId) ?? this.gear.turrets.find(t => t.key === key && (t.item === 'fan' || t.item === 'pillow' || t.item === 'sofa'));
   }
 
   private things(): Thing[] {

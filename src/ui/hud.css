@@ -388,16 +388,6 @@ body:has(.touch-ui.on) .hud-interact-key { display: none; }
 }
 
 /* ---- 집 지키기 ---- */
-.hud-home { position: relative; width: min(300px, 70vw); height: 22px; box-sizing: border-box; border: 3px solid #1d1420; border-radius: 9px; background: #453245; overflow: hidden; text-align: center; }
-.hud-home::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--life); background: #46c98a; }
-.hud-home.fixing::before { background: #e0a92e; }
-.hud-home.low::before { background: #e8452f; }
-.hud-home b { position: relative; display: block; font-size: 13px; line-height: 16px; font-weight: 900; color: #fff6e0; text-shadow: 0 0 3px #1d1420, 0 1px 2px #1d1420; }
-.hud-bottom.raid .hud-home { display: none; }
-.hud-rounds { position: absolute; left: 50%; top: 50%; display: flex; gap: 3px; padding: 4px; transform: translate(-50%, 32px); background: rgba(29, 20, 32, .55); }
-.hud-rounds i { position: relative; width: 5px; height: 11px; background: rgba(255, 255, 255, .16); }
-.hud-rounds i::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: var(--up); background: #fff; }
-.hud-rounds.filling i::before { background: #ffd23f; }
 .hud-sweep { position: absolute; left: 50%; top: 33%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 9px; padding: 8px 18px; border: 3px solid #1d1420; border-radius: 12px; background: #ffd84a; color: #1d1420; font-size: 22px; font-weight: 900; white-space: nowrap; }
 .hud-sweep svg { width: 28px; height: 28px; }
 .hud-sweep.pop { animation: hud-sweep .16s ease-out; }

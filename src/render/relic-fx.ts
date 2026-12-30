@@ -62,6 +62,8 @@ export class RelicFx {
     return this;
   }
 
+  private readonly seen = new WeakMap<object, number>();
+
   clear(): void {
     this.live.length = this.trails.length = 0;
     for (const guard of this.guards) guard.object.visible = false;
@@ -77,6 +79,7 @@ export class RelicFx {
         guard.object.position.set(cue.wx, 0, -cue.wy);
       }
       guard.object.visible = true;
+      this.seen.set(guard, 0);
       guard.object.rotation.y = Math.atan2((cue.tx ?? 2 * cue.wx) - cue.wx, cue.wy - (cue.ty ?? 2 * cue.wy));
       guard.play(cue.tx == null ? 'idle' : 'attack', cue.tx == null);
     }
@@ -121,7 +124,13 @@ export class RelicFx {
 
   update(dt: number): void {
     this.shards.count = this.rings.count = this.flames.count = 0;
-    for (const guard of this.guards) if (guard.object.visible) guard.update(dt);
+    for (const guard of this.guards) if (guard.object.visible) {
+      guard.update(dt);
+      // 자리를 옮겼거나 적이 없어 창을 던지지 않으면 물러난다
+      const idle = (this.seen.get(guard) ?? 0) + dt;
+      this.seen.set(guard, idle);
+      if (idle > 2.5) guard.object.visible = false;
+    }
     for (const t of this.trails) {
       this.ring(t.x, t.y, t.z, .94 * t.size, t.color);
       for (const s of [-1, 1]) this.cut(t.x + s, t.y - .4, t.z, t.x + s * 1.5, t.y + .4, t.z, .18, t.color);

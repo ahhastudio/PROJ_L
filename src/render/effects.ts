@@ -7,6 +7,7 @@ import { ImpactWake } from './impact-wake';
 import { GroundRift } from './ground-rift';
 import { spiritDye } from './spirit-rays';
 import { StrikeInk } from './strike-ink';
+import { BounceStreaks } from './bounce-streaks';
 import { RelicFx } from './relic-fx';
 import { viewScale } from '../chase';
 import * as THREE from 'three';
@@ -215,6 +216,9 @@ export class Effects {
   /** 지금 보이는 기술 속도(m/s, 배속 포함): 꼬리 길이 */
   private flightSpeed = 40;
   private relicFx?: RelicFx;
+  private streaks?: BounceStreaks;
+  /** 화살이 튕겼다(세계 좌표) */
+  bounced(x0: number, y0: number, x1: number, y1: number): void { (this.streaks ??= new BounceStreaks(this.stage.origin)).add(x0, y0, x1, y1); }
   clearRelics(): void { this.relicFx?.clear(); }
 
   /**
@@ -1048,6 +1052,7 @@ export class Effects {
     this.pulseBudget = beasts ? 0 : PULSE_BUDGET;
     this.chain.update(dt);
     this.relicFx?.update(dt);
+    this.streaks?.update(dt);
     this.updatePops(this.blobs, dt);
     this.updatePops(this.rings, dt);
     this.time += dt;

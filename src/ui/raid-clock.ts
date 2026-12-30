@@ -1,5 +1,5 @@
-// 왼쪽 위의 자명종: 글자판이 미니맵이고 종이 확대·축소 단추다. 아래 길로 고블린이 집에 다가오고(닿으면 습격),
-// 검기로 때리면 화나서 1분만큼 뛰어온다. 마당에서는 마우스가 조준에 잡히므로 모든 단추에 키가 있다.
+// 왼쪽 위의 자명종: 글자판이 미니맵이고 종이 확대·축소 단추다. 테두리를 따라 고블린이 열두 시의 집으로 다가오고(닿으면 습격),
+// 검기로 때리면 화나서 1분만큼 뛰어온다. 바로 아래 칸은 집의 남은 힘이다. 마당에서는 마우스가 조준에 잡히므로 모든 단추에 키가 있다.
 import { bindAria, tr } from '../i18n';
 import type { RaidNotice } from '../sim/progress';
 import type { SectorDef } from '../sim/types';
@@ -32,6 +32,12 @@ const GOBLIN = `<svg viewBox="-3 1 46 36"><g stroke="${INK}" stroke-width="2.6" 
 const BLADE = `<svg viewBox="0 0 24 34"><g stroke="${INK}" stroke-width="2.6" stroke-linejoin="round"><path d="M8 24V6l4-5 4 5v18z" fill="#33477f"/><path d="M8 9h8M8 14h8" stroke="#ffc93a"/><path d="M8 24V6l4-5 4 5v18z" fill="none"/><path d="M4 23h16v4H4z" fill="#ffc93a"/><path d="M10 27h4v6h-4z" fill="#a9652f"/></g></svg>`;
 const WAVE = `<svg viewBox="0 0 44 38"><path d="M20 5h20M14 19h28M20 33h20" stroke="#7ad8ff" stroke-width="3.5" stroke-linecap="round" opacity=".8"/><path d="M27 1Q-15 19 27 37 15 19 27 1z" fill="#35bfff" stroke="${INK}" stroke-width="2.6" stroke-linejoin="round"/><path d="M13 12Q3 19 13 26 7 19 13 12z" fill="#fff"/></svg>`;
 const POP = '<svg viewBox="0 0 40 24"><path d="M20 1l3 7 8-3-4 7 7 5-9 0-2 6-5-5-8 3 3-7-7-5 8-1z" fill="#ffc93a"/></svg>';
+const BELL = `<svg viewBox="116 8 76 68"><g stroke="${INK}" stroke-width="6" stroke-linejoin="round" transform="rotate(-32 153 42)"><path class="dome" d="M182 66q8-44-40-48-20 2-22 16z"/></g><g class="mute" stroke-linecap="round"><path d="M130 70L178 16" stroke="${INK}" stroke-width="15"/><path d="M130 70L178 16" stroke="#e23b30" stroke-width="8"/></g></svg>`;
+/** 글자판의 가운데와 테두리의 반지름, 검이 선 자리(시계 좌표, px) */
+const UNIT = 154 / 204, HUB = [102 * UNIT, 126 * UNIT] as const, RIM = 83 * UNIT, SWORD = [179, 73] as const;
+/** 고블린이 있는 방위(도, 위가 0, 시계 방향): 오른쪽 종 옆에서 떠나 한 바퀴 돌아 집에 닿는다 */
+const rimTurn = (fill: number): number => 44 + 292 * Math.max(0, Math.min(1, fill));
+const onRim = (deg: number): [number, number] => [HUB[0] + Math.sin(deg * Math.PI / 180) * RIM, HUB[1] - Math.cos(deg * Math.PI / 180) * RIM];
 /** 휘두르는 시간과 검기가 닿는 시간(초) */
 const SWING = .07, HIT = .2;
 
@@ -61,7 +67,9 @@ export class RaidClock {
   private readonly targetFar: HTMLElement;
   private readonly targetTurn: HTMLElement;
   private readonly road: HTMLElement;
-  private readonly lane: HTMLElement;
+  private readonly house: HTMLElement;
+  private readonly houseText: HTMLElement;
+  private life = 1;
   private readonly gob: HTMLElement;
   private readonly blade: HTMLElement;
   private readonly pop: HTMLElement;
@@ -95,13 +103,16 @@ export class RaidClock {
     this.targetTurn = this.target.querySelector('i')!;
     this.road = add('div', 'hud-raid hud-off', this.el);
     this.alarm = button('hud-alarm', 'Raid alarm', this.road, () => cfg.onAlarm?.());
+    add('span', 'art', this.alarm, BELL);
     add('span', 'hud-key', this.alarm).textContent = 'Z';
-    this.lane = add('div', 'lane', this.road, `<em></em><span class="home">${journalIcons.house}</span>`);
-    this.gob = add('span', 'gob', this.lane, GOBLIN);
-    this.blade = add('span', 'blade', this.lane, BLADE);
-    this.pop = add('span', 'pop', this.lane, POP);
+    add('span', 'home', this.road, journalIcons.house);
+    this.gob = add('span', 'gob', this.road, GOBLIN);
     this.call = button('hud-call', 'Bring the raid closer', this.road, () => this.slash());
+    this.blade = add('span', 'blade', this.call, BLADE);
+    this.pop = add('span', 'pop', this.road, POP);
     this.callKey = add('span', 'hud-key', this.call);
+    this.house = add('div', 'hud-house', this.el, `${journalIcons.house}<div><b></b></div>`);
+    this.houseText = this.house.querySelector('b')!;
     this.ends();
   }
 
@@ -122,7 +133,7 @@ export class RaidClock {
     const coming = this.waves.filter(w => !w.hit).length;
     if (!this.ready || this.seconds - coming * this.cfg.raidPull <= 0) { restart(this.blade, 'stuck'); return; }
     this.swing = 0;
-    this.waves.push({ t: 0, hit: false, el: add('span', 'wave', this.lane, WAVE) });
+    this.waves.push({ t: 0, hit: false, el: add('span', 'wave', this.road, WAVE) });
     this.cfg.onSlash?.();
   }
 
@@ -142,18 +153,37 @@ export class RaidClock {
       if (this.targetFar.textContent !== far) this.targetFar.textContent = far;
       this.targetTurn.style.transform = `rotate(${goal.turn.toFixed(2)}rad)`;
     }
+    this.keepHouse(v);
     const n = v.raidNotice ?? null, a = v.phase === 'yard' ? v.alarm ?? null : null;
     this.road.classList.toggle('hud-off', !n);
     this.seconds = n?.left ?? 0;
     this.ready = !!a?.ready;
     this.state(n, a);
-    this.left.setAttribute('stroke-dasharray', `${n ? Math.max(0, 1 - n.fill).toFixed(4) : 0} 1`);
     this.run(n?.fill ?? 0, dt);
+    // 테두리의 흰 길은 고블린이 아직 가야 할 거리다
+    const gone = rimTurn(this.pos ?? 0) / 360;
+    this.left.setAttribute('stroke-dasharray', n ? `0 ${gone.toFixed(4)} ${(1 - gone).toFixed(4)} 1` : '0 2');
+  }
+
+  /** 집의 남은 힘. 맞으면 움찔하고, 무너져 치우는 동안에는 고쳐진 만큼 찬다. */
+  private keepHouse(v: HudView): void {
+    const h = v.home;
+    this.house.classList.toggle('hud-off', !h);
+    if (!h) return;
+    const life = Math.max(0, Math.min(1, h.life)), text = `${h.fixing ? tr('Cleaning') + ' ' : ''}${Math.ceil(life * 100)}%`;
+    if (!h.fixing && life < this.life - .002) restart(this.house, 'hit');
+    this.life = life;
+    this.house.classList.toggle('fixing', h.fixing);
+    this.house.classList.toggle('low', !h.fixing && life < .35);
+    const left = (life * 100).toFixed(1) + '%';
+    if (this.house.style.getPropertyValue('--life') !== left) this.house.style.setProperty('--life', left);
+    if (this.houseText.textContent !== text) this.houseText.textContent = text;
   }
 
   private state(n: RaidNotice | null, a: NonNullable<HudView['alarm']> | null): void {
     const ring = n?.state === 'due', off = n?.state === 'off', awake = this.hurt < .8;
     const face = this.el.classList, road = this.road.classList;
+    face.toggle('soon', ring || n?.state === 'soon' || n?.state === 'now');
     face.toggle('ring', ring || n?.state === 'now'); face.toggle('off', off);
     road.toggle('off', off && !awake); road.toggle('wake', ring); road.toggle('cleaning', n?.state === 'cleaning');
     road.toggle('soon', ring || n?.state === 'soon' || n?.state === 'now'); road.toggle('mad', awake);
@@ -167,22 +197,23 @@ export class RaidClock {
   private run(at: number, dt: number): void {
     this.pos ??= at;
     this.swing += dt; this.hurt += dt;
-    const x = 14 + this.pos * 66;
+    const [x, y] = onRim(rimTurn(this.pos)), dx = x - SWORD[0], dy = y - SWORD[1], far = Math.hypot(dx, dy) || 1, turn = Math.atan2(dy, dx) - Math.PI;
     for (const w of [...this.waves]) {
       w.t += dt;
       const k = (w.t - SWING) / (HIT - SWING);
       if (k >= 1 && !w.hit) {
         w.hit = true; this.hurt = 0;
-        this.pop.style.left = `${x}px`;
+        this.pop.style.left = `${x - 22}px`; this.pop.style.top = `${y - 34}px`;
         restart(this.gob, 'struck');
-        const note = add('b', 'note', this.lane);
+        const note = add('b', 'note', this.road);
         note.textContent = tr('-{0} min', this.cfg.raidPull / 60);
-        note.style.left = `${x - 4}px`;
+        note.style.left = `${x - 14}px`; note.style.top = `${y - 26}px`;
         setTimeout(() => note.remove(), 800);
         this.cfg.onPull?.();
       }
       w.el.style.opacity = String(k < 0 ? 0 : Math.max(0, 1 - Math.max(0, k - 1) / 1.2));
-      w.el.style.transform = `translate(${80 + (x - 72) * Math.min(k, 1) - Math.max(0, k - 1) * 14}px, 0) scale(${.7 + .4 * Math.min(1, k)})`;
+      const go = Math.min(k, 1), past = Math.max(0, k - 1) * 14 / far;
+      w.el.style.transform = `translate(${SWORD[0] - 19 + dx * (go + past)}px, ${SWORD[1] - 16.5 + dy * (go + past)}px) rotate(${turn}rad) scale(${.7 + .4 * go})`;
       if (k > 2.2) { w.el.remove(); this.waves.splice(this.waves.indexOf(w), 1); }
     }
     if (this.swing < 1) {
@@ -194,8 +225,8 @@ export class RaidClock {
     if (this.hurt > .12) this.pos += (at - this.pos) * (1 - Math.exp(-11 * dt));
     this.road.classList.toggle('dash', dash && this.hurt > .12);
     this.pop.classList.toggle('on', this.hurt < .22);
-    const p = this.pos.toFixed(4);
-    if (this.road.style.getPropertyValue('--at') !== p) this.road.style.setProperty('--at', p);
+    const [gx, gy] = onRim(rimTurn(this.pos)), p = `${(gx - 18).toFixed(1)}px ${(gy - 15).toFixed(1)}px`;
+    if (this.gob.style.translate !== p) this.gob.style.translate = p;
   }
 
   private clear(): void {

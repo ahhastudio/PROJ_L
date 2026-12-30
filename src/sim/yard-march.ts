@@ -13,6 +13,8 @@ export interface March {
   /** 누군가를 태우고 있던 마지막 때 */
   loaded: number;
   mount: Guest | null; mountBody: Monster | null;
+  /** 바로 앞 순간의 높이와 고개, 그 값을 잰 몸 */
+  air: number; nod: number; airOf: Monster | null;
 }
 
 export const BRACE_SECONDS = .55;
@@ -23,7 +25,7 @@ const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export function freshMarch(rng: Rng): March {
   return { pitch: 0, roll: 0, tumble: 0, squash: 0, run: null, runAt: 0, kick: 0, beat: rng.range(0, 8), seed: rng.next(), perch: 0, toss: 9, tossFrom: 0, brace: 0, step: 0,
-    wait: 0, climb: 1, fromX: 0, fromY: 0, loaded: -9, mount: null, mountBody: null };
+    wait: 0, climb: 1, fromX: 0, fromY: 0, loaded: -9, mount: null, mountBody: null, air: 0, nod: 0, airOf: null };
 }
 export function stillMarch(g: March): void { g.pitch = g.roll = g.tumble = g.squash = 0; g.run = null; }
 
@@ -53,19 +55,15 @@ function turn(g: Guest, by: number): number {
 export function gait(g: Guest, d: number, dt: number, time: number, clumsy: number): number {
   const lively = clamp01((d - 1.5) / 5) * g.slow, kind = g.monster.type;
   if (kind === 'knight') return 1;
-  if (g.raider && d < 3.4) {
-    const k = 1 - d / 3.4;
-    g.hop = 3.4 * k * (1 - k);
-    g.pitch = .3 * (1 - 2 * k);
-    if (kind === 'wolf') { g.run = 'gallop'; g.runAt = .1 + .7 * k; } else if (kind === 'spider') { g.run = 'pounce'; g.runAt = k; }
-    return 1;
-  }
   if (kind === 'wolf') {
-    const u = turn(g, dt / .5), leap = g.step % (g.raider ? 2 : 4) === 0;
+    const every = g.raider ? 3 : 4, u = turn(g, dt / (g.step % every ? .46 : .6)), leap = g.step % every === 0;
+    // 발을 디딘 동안 움츠렸다가 뜬다. 고개는 뜰 때 들리고 내려올 때 숙이며, 디딜 때는 늘 바로 선다
+    const a = clamp01((u - .15) / .7);
     g.run = 'gallop';
     g.runAt = u;
-    g.hop = lively * (leap ? g.raider ? 2.3 : 1.7 : .5) * 4 * u * (1 - u);
-    g.pitch = lively * (leap ? .55 : .26) * (1 - 2 * u);
+    g.hop = lively * (leap ? .85 : .2) * 4 * a * (1 - a);
+    g.pitch = lively * (leap ? .3 : .12) * Math.sin(TAU * a);
+    g.squash = lively * (leap ? .1 : .04) * grounded(u, .15, .85);
     return leap ? 1.15 : .95;
   }
   if (kind === 'spider') {
@@ -74,8 +72,12 @@ export function gait(g: Guest, d: number, dt: number, time: number, clumsy: numb
     if (u < .3) { g.runAt = 0; g.squash = .2 * Math.sin(Math.PI * u / .3); return lerp(1, .06, lively); }
     const k = (u - .3) / .7;
     g.runAt = k * 4 % 1;
-    if (g.raider || g.step % 3 === 0) { g.run = 'pounce'; g.runAt = k; g.hop = lively * (g.raider ? 3.4 : 2.6) * 4 * k * (1 - k); g.pitch = lively * .5 * (1 - 2 * k); }
-    else { g.roll = lively * .16 * Math.sin(k * Math.PI * 8); g.hop = lively * .1 * Math.abs(Math.sin(k * Math.PI * 8)); }
+    if (g.step % (g.raider ? 2 : 3) === 0) {
+      const a = clamp01(k / .78);
+      if (a < 1) { g.run = 'pounce'; g.runAt = a; } else { g.runAt = 0; g.squash = lively * .14 * Math.sin(Math.PI * (k - .78) / .22); }
+      g.hop = lively * (g.raider ? 1.35 : 1.15) * 4 * a * (1 - a);
+      g.pitch = lively * .28 * Math.sin(TAU * a);
+    } else { g.roll = lively * .16 * Math.sin(k * Math.PI * 8); g.hop = lively * .1 * Math.abs(Math.sin(k * Math.PI * 8)); }
     return lerp(1, 1.4, lively);
   }
   if (kind === 'goblin') {
@@ -99,6 +101,22 @@ export function gait(g: Guest, d: number, dt: number, time: number, clumsy: numb
   const u = turn(g, dt / .45);
   g.hop = lively * .16 * 4 * u * (1 - u);
   return 1;
+}
+
+/** 박자의 앞뒤에서 발이 땅에 닿은 동안 눌린 정도 0..1 */
+function grounded(u: number, off: number, on: number): number {
+  return u < off ? Math.sin(Math.PI * (u / off * .5 + .5)) : u > on ? Math.sin(Math.PI * (u - on) / (1 - on) * .5) : 0;
+}
+/** 자리가 바뀌거나 다 와서 몸짓이 끊겨도 공중에 툭 튀어 오르거나 떨어지지 않는다: 높이와 고개는 정해진 빠르기로만 바뀐다. */
+export function soften(guests: readonly Guest[], dt: number): void {
+  const rise = 9 * dt, nod = 5 * dt;
+  for (const g of guests) {
+    if (g.monster.alive && g.airOf === g.monster && !g.mount && g.toss >= TOSS_SECONDS && g.pose !== 'startle' && g.pose !== 'flee') {
+      g.hop = Math.max(g.air - rise, Math.min(g.air + rise, g.hop));
+      g.pitch = Math.max(g.nod - nod, Math.min(g.nod + nod, g.pitch));
+    }
+    g.air = g.hop; g.nod = g.pitch; g.airOf = g.monster;
+  }
 }
 
 function fling(g: Guest): void { g.mount = g.mountBody = null; g.toss = 0; g.tossFrom = g.hop; g.stride = Math.max(g.stride, 8); }

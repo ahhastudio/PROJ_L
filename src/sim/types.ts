@@ -19,8 +19,11 @@ export interface BuffBoxRules {
 }
 /** 누르고 있으면 이어 쏘는 공격(검사·궁수·법사·성직자 순). settle: 덜 쏘고 쉬면 저절로 채우기까지, ratio: 한 발에 실리는 모은 정도, most: 함께 날아다니는 수 */
 export interface RapidTuning { gap: number[]; magazine: number[]; reload: number[]; settle: number; ratio: number; most: number }
+/** 큰 습격: 자명종의 고블린이 집에 닿으면 seconds초 동안 열린 길 모두에서 평소보다 most배까지 한꺼번에, rate배 빠르게 덤비고 행렬도 column배로 길어진다. */
+export interface HordeTuning { on: boolean; seconds: number; most: number; rate: number; column: number }
 /** 집 앞에 모이는 마물. near m 안에 crowd마리가 찰 때까지 gap[0]초에 한 마리꼴로 서둘러 온다. */
 export interface VisitorTuning {
+  horde: HordeTuning;
   first: number; openingFrom: number; reach: number; near: number; crowd: number; press: number;
   gap: [number, number]; run: [number, number]; walk: [number, number]; delay: number;
   /** 목말 탑, 늑대 기수, 자꾸 구르는 고블린의 몫 */
@@ -93,7 +96,8 @@ export interface Balance {
   /** 깨어난 용. seconds: 집까지 날아오는 초, hover: 집 앞에서 멈추는 거리(m), radius: 맞는 반지름(가까이, 둥지에서) */
   /** ally: 마당 동료의 공격이 날아오는 용에게 주는 피해의 몫. toughness: 아무리 센 공격도 한 번에 전체 체력의 1/toughness까지만 깎는다 */
   dragon: { seconds: number; hover: number; radius: [number, number]; /** 자는 용은 한가운데보다 이만큼(m) 앞에서 맞는다 */ front: number; ally: number; toughness: number };
-  raid: { interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
+  /** enabled: 습격 모드를 쓰나. 끄면 습격 스킬은 마당에서 듣는다(yard-skills.ts) */
+  raid: { enabled: boolean; interval: { baseSeconds: number; growAfter: number; stepSeconds: number; maxSeconds: number };
     /** 습격 예고: 글자가 뜨는 남은 초, 빨갛게 커지는 남은 초 */
     notice: { soon: number; now: number };
     /** 습격이 끝난 뒤 알람을 다시 당길 수 있을 때까지(초) */

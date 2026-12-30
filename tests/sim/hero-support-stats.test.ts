@@ -56,7 +56,7 @@ describe('영웅 지원 노드 능력치', () => {
 
   it('등급별 값', () => {
     for (const id of ['sword_swing', 'sword_shove', 'archer_ricochet', 'archer_tower', 'mage_scorch', 'mage_wildfire', 'priest_lullaby', 'priest_judgment']) {
-      expect(node(id), id).toMatchObject({ afterRaid: true, maxLevel: 5 });
+      expect(node(id), id).toMatchObject({ maxLevel: 5 });
     }
     for (const id of ['sword_whetstone', 'archer_spotter', 'mage_hearth', 'priest_edge']) expect(node(id), id).toMatchObject({ maxLevel: 10 });
     for (const id of ['sword_warcry', 'archer_eagle_call', 'mage_kindling', 'priest_group']) expect(node(id), id).toMatchObject({ maxLevel: 10 });

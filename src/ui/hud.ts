@@ -17,6 +17,7 @@ import { CLASS_ORDER, type ClassId, type SectorDef } from '../sim/types';
 import type { Fog } from '../sim/fog';
 import type { RaidNotice } from '../sim/progress';
 import { gainHeat } from './coin-flow';
+import { Effort, bustUrl, seatsOf } from './effort';
 import { formatClock, formatDistance, formatNumber, formatSeconds } from './format';
 import { RaidClock } from './raid-clock';
 
@@ -197,10 +198,7 @@ export interface HudConfig {
 }
 
 const FACE_URL: Record<ClassId, string> = {
-  sword: new URL('./portraits/sword.png', import.meta.url).href,
-  archer: new URL('./portraits/archer.png', import.meta.url).href,
-  mage: new URL('./portraits/mage.png', import.meta.url).href,
-  priest: new URL('./portraits/priest.png', import.meta.url).href,
+  sword: bustUrl('sword'), archer: bustUrl('archer'), mage: bustUrl('mage'), priest: bustUrl('priest'),
 };
 
 export const CLASS_LABEL: Record<ClassId, string> = { sword: 'Swordsman', archer: 'Archer', mage: 'Mage', priest: 'Priest' };
@@ -376,7 +374,6 @@ export class Hud {
     this.raidArrow = el('div', 'hud-raid-arrow', this.root, '<span>!</span>');
     this.boxArrow = el('div', 'hud-raid-arrow hud-box-arrow hud-off', this.root, `<span>${GIFT}</span>`);
     this.crosshair = el('div', 'hud-crosshair', this.root);
-    this.rounds = el('div', 'hud-rounds hud-off', this.root);
     this.sweep = el('div', 'hud-sweep hud-off', this.root, ICON.broom);
     bindText(el('b', '', this.sweep), 'Click to sweep faster!');
     this.fronts = el('div', 'hud-fronts', this.root);
@@ -388,8 +385,6 @@ export class Hud {
     this.charge = el('div', 'hud-charge', this.bottom);
     this.chargeFill = el('div', 'hud-charge-fill', el('div', 'hud-charge-track', this.charge));
     this.chargeText = el('span', 'hud-meter-label', this.charge);
-    this.home = el('div', 'hud-home hud-off', this.bottom);
-    this.homeText = el('b', '', this.home);
     const row = el('div', 'hud-slots', this.bottom);
     const slots = {} as Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement; bless: HTMLElement }>;
     CLASS_ORDER.forEach((c, i) => {
@@ -424,6 +419,7 @@ export class Hud {
       box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
     });
     this.slots = slots;
+    this.effort = new Effort(seatsOf(slots));
     // 영웅과 한 칸 띄운 식구 자리: 이벤트로 함께 살게 된 고양이
     const cat = el('div', 'hud-slot hud-slot-cat hud-off', row);
     cat.setAttribute('role', 'button');
@@ -487,24 +483,15 @@ export class Hud {
     this.burstLayer = el('div', 'hud-burst-layer', this.root);
   }
 
-  private readonly rounds: HTMLElement;
+  private readonly effort: Effort;
+  private effortAt = 0;
   private readonly sweep: HTMLElement;
   private readonly fronts: HTMLElement;
-  private readonly home: HTMLElement;
-  private readonly homeText: HTMLElement;
   private swept = 0;
 
-  /** 집의 힘, 연사 칸, 빗자루질 안내, 마물이 오는 길 */
+  /** 지친 얼굴, 빗자루질 안내, 마물이 오는 길 */
   private updateSiege(v: HudView, bearing: number): void {
-    const yard = v.phase === 'yard' && !v.raid, h = yard ? v.home : undefined;
-    setShown(this.home, !!h);
-    if (h) {
-      const life = Math.max(0, Math.min(1, h.life));
-      this.home.style.setProperty('--life', (life * 100).toFixed(1) + '%');
-      this.home.classList.toggle('fixing', h.fixing);
-      this.home.classList.toggle('low', !h.fixing && life < .35);
-      setText(this.homeText, `${tr(h.fixing ? 'Cleaning' : 'House')} ${Math.ceil(life * 100)}%`);
-    }
+    const yard = v.phase === 'yard' && !v.raid;
     const sweeping = yard && v.sweep !== undefined;
     setShown(this.sweep, sweeping);
     if (sweeping && v.sweep !== this.swept) {
@@ -514,20 +501,12 @@ export class Hud {
     const at = yard ? v.cursor : null, x = at ? at.x + 'px' : '', y = at ? at.y + 'px' : '';
     if (this.crosshair.style.left !== x || this.crosshair.style.top !== y) {
       this.crosshair.style.left = x; this.crosshair.style.top = y;
-      this.rounds.style.left = x; this.rounds.style.top = y;
     }
-    const n = yard ? v.rounds : undefined;
-    setShown(this.rounds, !!n);
-    if (n) {
-      while (this.rounds.children.length > n.size) this.rounds.lastChild!.remove();
-      while (this.rounds.children.length < n.size) el('i', '', this.rounds);
-      const full = n.filling === null ? n.left : Math.max(n.left, n.filling * n.size);
-      this.rounds.classList.toggle('filling', n.filling !== null);
-      for (let i = 0; i < n.size; i++) {
-        const up = Math.round(Math.max(0, Math.min(1, full - i)) * 20) * 5 + '%', e = this.rounds.children[i] as HTMLElement;
-        if (e.style.getPropertyValue('--up') !== up) e.style.setProperty('--up', up);
-      }
-    }
+    const now = performance.now(), n = v.raid ? undefined : v.rounds;
+    this.effort.update(Math.min(.1, (now - this.effortAt) / 1000), v.main, n);
+    this.effortAt = now;
+    // 다 써서 쉬는 동안에는 조준점이 흐려진다
+    this.crosshair.classList.toggle('spent', n?.left === 0);
     const roads = yard ? v.fronts ?? [] : [], fresh = (v.frontAge ?? 9) < 5;
     while (this.fronts.children.length > roads.length) this.fronts.lastChild!.remove();
     while (this.fronts.children.length < roads.length) el('i', '', this.fronts);

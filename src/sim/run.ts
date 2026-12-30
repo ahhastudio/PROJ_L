@@ -92,6 +92,9 @@ export class RunSim {
 
   /** 한 발이 맞히는 보통 마물 수(없으면 힘이 다할 때까지) */
   quota?: number;
+  /** 마당에서 벼린 힘과 검의 폭(yard-skills.ts) */
+  might = 1;
+  swing?: number;
 
   constructor(
     private readonly data: GameData,
@@ -246,6 +249,8 @@ export class RunSim {
       const cls = this.flying[this.launched];
       const p = createProjectile(this.nextProjId++, cls, this.launch, this.stats, b, 0, this.union ?? undefined);
       p.quota = this.quota;
+      if (this.might !== 1) p.full = p.power *= this.might;
+      if (this.swing) p.swing = this.swing;
       this.projectiles.push(p);
       this.launched++;
       out.push({ type: 'launch', cls, projId: p.id });

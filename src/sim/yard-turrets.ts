@@ -1,16 +1,21 @@
-// 마당의 포탑과 초소: 습격 물건(소파 빼고)이 마당에 서서 손님을 쏘고, 동료는 정해 준 자리를 지키며 쏜다.
+// 마당의 포탑과 초소: 습격 물건이 마당에 서서 손님을 쏘고, 동료는 정해 준 자리를 지키며 쏜다.
 // 수치는 습격과 같은 devices.ts. 자리는 습격 배치와 함께 raidLayouts.yard에 저장한다.
 import { NO_DEVICE, clockSpec, fanSpec, pillowSpec, sprinklerSpec } from './devices';
 import { classOf, copyOf, itemOf, ownedInstances } from './instances';
 import { killMonster } from './projectiles';
+import type { SofaLine } from './yard-hazards';
 import type { YardVisitors } from './yard-visitors';
 import { CLASS_ORDER, type ClassId, type GameData, type ItemId, type Monster, type PartyStats, type Progress, type SimEvent } from './types';
 
 const YARD_MAP = 'yard';
 /** 포탑끼리 떨어지는 거리와 포탑의 몸통(m), 사람 어깨(m) */
 const GAP = 2, BODY = .75, SHOULDER = .38;
+/** 집 가운데에서 이만큼까지 붙는다(m): 포탑은 벽 바로 앞, 동료는 걸어 다닐 수 있는 데까지 */
+const TURRET_WALL = 4.7, MATE_WALL = 6.3;
 /** 처음 서는 자리 [방위 도, 집에서의 거리]. 남쪽은 평화로운 왕국이라 비워 둔다. */
-const FIRST: Record<string, [number[], number]> = { fan: [[28, -72, 98], 12], clock: [[-18, 84, -108], 12.6], sprinkler: [[48, -50, 122], 10.5], pillow: [[150, -150, -128], 11] };
+/** 소파는 울타리 바로 밖에서 SOFA_FAR까지, 다른 소파와 떨어져 놓인다 */
+const SOFA_NEAR = 3, SOFA_FAR = 32, SOFA_GAP = 5;
+const FIRST: Record<string, [number[], number]> = { sofa: [[16, -58, 74], 20], fan: [[28, -72, 98], 12], clock: [[-18, 84, -108], 12.6], sprinkler: [[48, -50, 122], 10.5], pillow: [[150, -150, -128], 11] };
 
 export interface Spot { x: number; y: number }
 export interface Post extends Spot { facing: number }
@@ -27,6 +32,10 @@ export class YardTurrets {
   solids: readonly Solid[] = [];
   /** 베개가 떨어질 때까지 흐르는 시계(초) */
   time = 0;
+  /** 울타리 밖에 놓은 소파(yard-visitors가 돌아간다) */
+  sofas: readonly SofaLine[] = [];
+  /** 소파의 길이(m): 레벨이 오르면 길어진다 */
+  sofaLength = 6;
   private lobs: { x: number; y: number; t: number; total: number }[] = [];
 
   constructor(private readonly data: GameData, private readonly progress: () => Progress) {}
@@ -43,7 +52,9 @@ export class YardTurrets {
       const at = this.saved?.[c];
       if (at) this.posts.set(c, { ...this.rest(at[0], at[1]), facing: at[2] ?? Math.atan2(at[0], at[1]) });
     }
-    const owned = ownedInstances(stats.items).filter((k) => itemOf(k) !== 'sofa');
+    const sofa = this.data.balance.raid.items.sofa, length = Math.floor(sofa.cells + sofa.cellsLevel * (Math.max(1, stats.items?.sofa ?? 0) - 1)) + 3;
+    if (length !== this.sofaLength) { this.sofaLength = length; this.moved(); }
+    const owned = ownedInstances(stats.items);
     if (owned.join() === this.turrets.map((t) => t.key).join()) return;
     const old = new Map(this.turrets.map((t) => [t.key, t]));
     this.turrets.length = 0;
@@ -54,6 +65,10 @@ export class YardTurrets {
       const x = at?.[0] ?? r * Math.sin(a), y = at?.[1] ?? r * Math.cos(a);
       this.turrets.push({ key, item, copy, ...this.rest(x, y, key), facing: at?.[2] ?? Math.atan2(x, y), wait: .5 + copy * .7, ring: -1, rest: 0 });
     }
+    this.moved();
+  }
+  private moved(): void {
+    this.sofas = this.turrets.filter((t) => t.item === 'sofa').map((t) => ({ x: t.x, y: t.y, along: t.facing + Math.PI / 2, half: this.sofaLength / 2 }));
   }
 
   /** 마당에 물건이 놓인 뒤: 겹친 포탑과 초소를 비켜 세운다. */
@@ -61,6 +76,7 @@ export class YardTurrets {
     this.solids = solids;
     for (const t of this.turrets) Object.assign(t, this.rest(t.x, t.y, t.key));
     for (const p of this.posts.values()) Object.assign(p, this.rest(p.x, p.y));
+    this.moved();
   }
 
   /** 물건 둘레로 미끄러져 비켜 간 자리 */
@@ -72,27 +88,43 @@ export class YardTurrets {
       y = s.y + (d < 1e-6 ? 0 : dy * r / d);
     };
     for (const s of this.solids) push(s, s.r + SHOULDER);
-    if (gear) for (const t of this.turrets) push(t, BODY + SHOULDER);
+    if (gear) for (const t of this.turrets) if (t.item !== 'sofa') push(t, BODY + SHOULDER);
     return { x, y };
   }
 
   /** 마당 안에서 집·물건·다른 포탑과 겹치지 않는 가장 가까운 자리. self: 옮기는 포탑(사람이면 없다) */
   rest(x: number, y: number, self?: string): Spot {
-    const { houseRadius, yardRadius } = this.data.balance;
+    if (self && itemOf(self) === 'sofa') return this.restSofa(x, y, self);
+    const { yardRadius } = this.data.balance;
     for (let i = 0; i < 6; i++) {
       const wasX = x, wasY = y;
       ({ x, y } = this.slide(x, y, false));
-      const r = Math.hypot(x, y), to = Math.max(houseRadius + 1.3, Math.min(yardRadius - 1, r));
+      const r = Math.hypot(x, y), to = Math.max(self ? TURRET_WALL : MATE_WALL, Math.min(yardRadius - 1, r));
       x = r < 1e-6 ? 0 : x * to / r;
       y = r < 1e-6 ? to : y * to / r;
       for (const t of this.turrets) {
-        if (t.key === self) continue;
+        if (t.key === self || t.item === 'sofa') continue;
         const dx = x - t.x, dy = y - t.y, d = Math.hypot(dx, dy), gap = self ? GAP : BODY + .5;
         if (d >= gap) continue;
         x = t.x + (d < 1e-6 ? gap : dx * gap / d);
         y = t.y + (d < 1e-6 ? 0 : dy * gap / d);
       }
       if (Math.hypot(x - wasX, y - wasY) < 1e-3) break;
+    }
+    return { x, y };
+  }
+
+  private restSofa(x: number, y: number, self: string): Spot {
+    for (let i = 0; i < 4; i++) {
+      const r = Math.hypot(x, y), to = Math.max(this.data.balance.yardRadius + SOFA_NEAR, Math.min(SOFA_FAR, r));
+      x = r < 1e-6 ? 0 : x * to / r;
+      y = r < 1e-6 ? to : y * to / r;
+      for (const t of this.turrets) {
+        const dx = x - t.x, dy = y - t.y, d = Math.hypot(dx, dy);
+        if (t.item !== 'sofa' || t.key === self || d >= SOFA_GAP) continue;
+        x = t.x + (d < 1e-6 ? SOFA_GAP : dx * SOFA_GAP / d);
+        y = t.y + (d < 1e-6 ? 0 : dy * SOFA_GAP / d);
+      }
     }
     return { x, y };
   }
@@ -120,7 +152,7 @@ export class YardTurrets {
   }
   /** 동료를 자리에서 풀어 준다. 다시 마당을 돌아다닌다. */
   release(key: string): void { const c = classOf(key); if (c) { this.posts.delete(c); delete this.layout[key]; } }
-  private keep(t: Turret): void { this.layout[t.key] = [t.x, t.y, t.facing]; }
+  private keep(t: Turret): void { this.layout[t.key] = [t.x, t.y, t.facing]; if (t.item === 'sofa') this.moved(); }
 
   /** 장전 모습과 울림(raid-items.ts가 읽는다) */
   itemTimer(item: 'pillow' | 'clock', n: number, device?: PartyStats['device']): { left: number; total: number; ringing?: boolean } {
@@ -191,7 +223,7 @@ export class YardTurrets {
           const end = line[line.length - 1]?.along ?? dist;
           out.push({ type: 'item', item: 'fan', n: t.copy, act: 'shot', x: t.x, y: t.y, tx: t.x + ax * end, ty: t.y + ay * end });
         }
-      } else yard.chill(t.x, t.y, W.radius, W.slow, W.linger);
+      } else if (t.item === 'sprinkler') yard.chill(t.x, t.y, W.radius, W.slow, W.linger);
     }
     this.lobs = this.lobs.filter((p) => {
       if ((p.t += dt) < p.total) return true;

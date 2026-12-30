@@ -225,13 +225,10 @@ const gameAlarm: Scenario = async ctx => {
   await snap(ctx, 'game-alarm-off');
   await page.locator('.hud-alarm').click({ position: { x: 12, y: 12 } });
   await frames(ctx, 2);
-  check(ctx, !(await off()), '길을 눌러 켠다');
+  check(ctx, !(await off()), '종을 눌러 켠다');
   await page.keyboard.press('KeyZ');
   for (let i = 0; i < 14; i++) { await page.keyboard.press('KeyR'); await frames(ctx, 1); }
-  await waitState(ctx, '알람', s => s.raidPending);
   await snap(ctx, 'game-alarm-ring');
-  await deployRaid(ctx);
-  check(ctx, true, '꺼 둔 채로 당겨도 배치 단계로 간다');
 };
 
 // 멈춘 동안에도 RAF는 흐른다. HUD만 멈추고 전투가 흘러 버리는 회귀를 잡는다.
@@ -2048,6 +2045,53 @@ function guard(fn: Scenario): Scenario {
 
 // 합동기: 동료 초상화가 빛나고, 숫자키로 고르면 합류 표시. 2인 → 3인 → 4인을 차례로 쏜다.
 // 처음 한 번만 긴 포즈, 쏜 동료만 쿨타임이 돈다.
+/** 집 지키기 화면: 지친 얼굴, 테두리를 도는 고블린, 집의 남은 힘, 금 간 울타리 세 단계 */
+const gameGuard: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await page.setViewportSize({ width: 960, height: 540 });
+  await frames(ctx, 2);
+  // 길을 하나 열고, 울타리 칸마다 다친 정도를 정해 두고, 집도 다치게 한다
+  await page.evaluate(() => {
+    const game = window.__game!, g = game as unknown as { siege: { house: number; bitten: number; wait: number; provoke(at: object, reach: number): void; rails: { life(i: number): number } } };
+    game.debugProgress({ bestDistance: 1000, runs: 20, raidSeen: true, raidElapsed: 200 });
+    game.debugAutoFire(false);
+    game.debugFrameDt(1 / 30);
+    g.siege.provoke({ ox: 0, oy: 0, bearing: 0 }, 300);
+    const at = [1, .6, .5, .33, .2, .1];
+    g.siege.rails.life = (i) => at[(i + 1) % 6];
+    g.siege.bitten = 700;
+    g.siege.wait = 99;
+  });
+  await frames(ctx, 2);
+  for (let i = 0; i < 4; i++) { await page.mouse.down(); await frames(ctx, 1); await page.mouse.up(); await frames(ctx, 1); }
+  await page.waitForFunction(() => document.querySelector('.hud-crosshair')!.classList.contains('spent'), undefined, { timeout: 20_000 }).catch(() => undefined);
+  check(ctx, await page.locator('.hud-crosshair').evaluate((e) => e.classList.contains('spent')), '다 쓰면 조준점이 흐려진다');
+  await frames(ctx, 3);
+  await snap(ctx, 'game-guard-spent');
+  await page.evaluate(() => { const rig = (window.__game as unknown as { rig: { setView(to: number, now?: boolean): void } }).rig; rig.setView(1, true); });
+  await frames(ctx, 3);
+  await snap(ctx, 'game-guard-top');
+};
+
+/** 넷이 함께 쏘는 컷인: 모으고, 함께 치고, 숨죽이고, 네 칸이 한꺼번에 깨져 신수가 나올 때까지 차례로 찍는다. */
+const gameFourStrike: Scenario = async (ctx) => {
+  const { page } = ctx;
+  await page.setViewportSize({ width: 854, height: 480 });
+  await frames(ctx, 2);
+  await page.evaluate(() => { const g = window.__game!; g.debugGold(1e13); g.debugBuyAll(); g.debugAutoFire(false); });
+  await frames(ctx, 3);
+  for (const k of ['Digit2', 'Digit3', 'Digit4']) { await page.keyboard.press(k); await frames(ctx, 2); }
+  await page.evaluate((b) => { window.__game!.debugFrameDt(1 / 30); window.__game!.debugFire(b, 1); }, PACK_BEARING);
+  for (const at of [-.2, .3, .43, .62, .9, 1.1, 1.16, 1.24, 1.4]) {
+    await page.waitForFunction((k) => {
+      const g = window.__game as unknown as { spectacle: { cutIn: { elapsed: number; active: boolean } } }, on = g.spectacle.cutIn.elapsed >= k || (k > -.1 && !g.spectacle.cutIn.active);
+      if (on) window.__shotFreeze = true;
+      return on;
+    }, at, { timeout: WAIT_MS, polling: 5 });
+    await snapWhenFrozen(ctx, `game-four-strike-${Math.round(at * 100 + 100)}`);
+  }
+};
+
 const gameUnion: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 2);
@@ -2757,6 +2801,8 @@ export const GAME_SCENARIOS: Record<string, Scenario> = {
   'game-barrage': guard(gameBarrage),
   'game-barrage-end': guard(gameBarrageEnd),
   'game-union': guard(gameUnion),
+  'game-guard': guard(gameGuard),
+  'game-four-strike': guard(gameFourStrike),
   'game-main': guard(gameMain),
   'game-tap': guard(gameTap),
   'game-repairs': guard(gameRepairs),

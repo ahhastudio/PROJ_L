@@ -61,6 +61,8 @@ export class Stage {
   inset: { scene: THREE.Scene; camera: THREE.Camera } | null = null;
   /** 어느 장면이든 다 그린 뒤 맨 위에 덮는 것(엔딩의 속도선과 만화 칸) */
   cover: { draw(gl: THREE.WebGLRenderer): void } | null = null;
+  /** 넷이 함께 쏘는 컷인: 맨 위에 덮는다. covers면 뒤를 그리지 않는다 */
+  strike: { covers: boolean; draw(gl: THREE.WebGLRenderer): void } | null = null;
   readonly combatLight = new CombatLight();
   readonly mood = new StageMood();
   /** 발사 장면을 찢고 비행을 드러내는 덮개 */
@@ -190,6 +192,7 @@ export class Stage {
     this.resize();
     // 카메라는 들판의 자식이다. 왕좌·침실 등 별도 장면에서는 Three가 이 행렬을 갱신하지 않는다.
     if (scene !== this.scene) this.camera.updateMatrixWorld();
+    if (scene === this.scene && this.strike?.covers) { this.strike.draw(this.renderer); return; }
     // 불투명한 합동기 컷 뒤에 가려진 들판은 그리지 않는다.
     if (scene === this.scene && this.overlay?.visible && this.overlayCoversScene) {
       this.renderer.render(this.overlay, this.camera);
@@ -201,12 +204,14 @@ export class Stage {
         this.renderer.autoClear = auto;
       }
       this.tear.draw(this.renderer);
+      this.strike?.draw(this.renderer);
       return;
     }
     if (scene === this.scene) this.contacts?.update(this.origin, this.camera.position.y);
     if (this.ink) this.ink.render(scene, this.camera, scene === this.scene ? this.overlay : null);
     else this.renderer.render(scene, this.camera);
     if (scene === this.scene) this.tear.draw(this.renderer);
+    if (scene === this.scene) this.strike?.draw(this.renderer);
     this.cover?.draw(this.renderer);
   }
 }

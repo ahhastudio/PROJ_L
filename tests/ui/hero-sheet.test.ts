@@ -24,30 +24,30 @@ describe('영웅 상태표', () => {
 
   it('습격 줄은 기본값에선 없고 노드를 사면 나타난다', () => {
     const labels = (cls: string, lv: Record<string, number>) => card(heroSheet(at(lv), GAME_DATA), cls).rows.map((r) => r.label);
-    expect(labels('sword', {})).not.toContain('Raid heavy swing');
-    expect(labels('mage', { mage_unlock: 1 })).not.toContain('Raid burning ground');
-    expect(labels('mage', { mage_unlock: 1 })).not.toContain('Raid wildfire reach');
-    for (const l of ['Raid slow zone', 'Raid slow', 'Raid judgment']) expect(labels('priest', { priest_unlock: 1 })).not.toContain(l);
-    expect(labels('archer', { archer_unlock: 1 })).not.toContain('Raid range');
+    expect(labels('sword', {})).not.toContain('Heavy swing');
+    expect(labels('mage', { mage_unlock: 1 })).not.toContain('Burning ground');
+    expect(labels('mage', { mage_unlock: 1 })).not.toContain('Wildfire reach');
+    for (const l of ['Grenade size', 'Grenade slow', 'Judgment']) expect(labels('priest', { priest_unlock: 1 })).not.toContain(l);
+    expect(labels('archer', { archer_unlock: 1 })).not.toContain('Yard arrow range');
     const cards = heroSheet(at({ archer_unlock: 1, sword_swing: 5, sword_shove: 3, archer_ricochet: 2, archer_tower: 2, mage_unlock: 1, mage_scorch: 3, mage_wildfire: 2, priest_unlock: 1, priest_lullaby: 2, priest_judgment: 2 }), GAME_DATA);
     const row = (cls: string, label: string) => card(cards, cls).rows.find((r) => r.label === label);
-    expect(row('sword', 'Raid heavy swing')).toMatchObject({ unit: 'pct' });
-    expect(row('sword', 'Raid heavy swing')!.now).toBeCloseTo(2.0, 9);
-    expect(row('mage', 'Raid burning ground')).toMatchObject({ unit: 's', now: 3 });
-    expect(row('mage', 'Raid wildfire reach')).toMatchObject({ unit: 'm', now: 3 });
-    expect(row('priest', 'Raid slow zone')).toMatchObject({ unit: 'x' });
-    expect(row('priest', 'Raid slow zone')!.now).toBeCloseTo(1.1 ** 2, 9);
-    expect(row('priest', 'Raid slow')!.now).toBeCloseTo(0.93 ** 2, 9);
-    expect(row('priest', 'Raid judgment')).toMatchObject({ unit: 'pct' });
-    expect(row('priest', 'Raid judgment')!.now).toBeCloseTo(0.12, 9);
-    expect(row('sword', 'Raid shove')).toMatchObject({ unit: 'm', now: 6 });
-    expect(row('archer', 'Raid wall bounces')?.now).toBe(2);
-    expect(row('archer', 'Raid range')).toMatchObject({ unit: 'x' });
-    expect(row('archer', 'Raid range')!.now).toBeCloseTo(1.06 ** 2, 9);
+    expect(row('sword', 'Heavy swing')).toMatchObject({ unit: 'pct' });
+    expect(row('sword', 'Heavy swing')!.now).toBeCloseTo(2.0, 9);
+    expect(row('mage', 'Burning ground')).toMatchObject({ unit: 's', now: 3 });
+    expect(row('mage', 'Wildfire reach')).toMatchObject({ unit: 'm', now: 3 });
+    expect(row('priest', 'Grenade size')).toMatchObject({ unit: 'x' });
+    expect(row('priest', 'Grenade size')!.now).toBeCloseTo(1.1 ** 2, 9);
+    expect(row('priest', 'Grenade slow')!.now).toBeCloseTo(0.93 ** 2, 9);
+    expect(row('priest', 'Judgment')).toMatchObject({ unit: 'pct' });
+    expect(row('priest', 'Judgment')!.now).toBeCloseTo(0.12, 9);
+    expect(row('sword', 'Shove')).toMatchObject({ unit: 'm', now: 6 });
+    expect(row('archer', 'Arrow bounces')?.now).toBe(2);
+    expect(row('archer', 'Yard arrow range')).toMatchObject({ unit: 'x' });
+    expect(row('archer', 'Yard arrow range')!.now).toBeCloseTo(1.06 ** 2, 9);
   });
 
   it('습격 노드를 미리 보면 숨겨진 줄이 next와 함께 나타난다', () => {
-    const r = card(heroSheet(at({ sword_edge: 1 }), GAME_DATA, 'sword_swing'), 'sword').rows.find((x) => x.label === 'Raid heavy swing');
+    const r = card(heroSheet(at({ sword_edge: 1 }), GAME_DATA, 'sword_swing'), 'sword').rows.find((x) => x.label === 'Heavy swing');
     expect(r).toMatchObject({ now: 0 });
     expect(r!.next).toBeCloseTo(0.4, 9);
   });

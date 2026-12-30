@@ -5,8 +5,7 @@ import {
 } from '../../src/ui/tree';
 import { treeDemoProgress } from '../../src/ui/tree-demo';
 import { GAME_DATA } from '../../src/sim/data';
-import { applyRaidResult, buyNode, canBuy, newProgress, nodeCost, requirementsMet } from '../../src/sim/progress';
-import { Rng } from '../../src/sim/rng';
+import { buyNode, canBuy, newProgress, nodeCost, requirementsMet } from '../../src/sim/progress';
 import type { NodeDef } from '../../src/sim/types';
 
 const node = (id: string): NodeDef => {
@@ -157,24 +156,20 @@ describe('전체 기술 미리보기', () => {
   });
 });
 
-describe('습격 전용 기술의 잠금', () => {
-  it.each([true, false])('첫 습격 승패(%s)와 상관없이 선행 기술을 사야만 열린다', success => {
+describe('예전 습격 기술의 잠금', () => {
+  it('첫 습격을 치르지 않아도 선행 기술을 사면 열린다', () => {
     const p = treeDemoProgress('raid');
     p.raidSeen = false;
     p.gold = 1e12;
     p.levels.priest_long = 1;
-    const model = new TreeModel(GAME_DATA, p, () => {});
-    model.select('priest_lullaby');
-    expect(model.detail()?.reason).toBe('Requires: Finish your first raid');
-    for (const n of GAME_DATA.nodes.filter(n => n.afterRaid)) expect(canBuy(p, n.id, GAME_DATA)).toBe(false);
-    applyRaidResult(p, success, 0, ['sword', 'archer', 'mage', 'priest'], GAME_DATA, new Rng(1));
+    expect(GAME_DATA.nodes.filter(n => n.afterRaid)).toEqual([]);
     expect(canBuy(p, 'priest_lullaby', GAME_DATA)).toBe(true);
     expect(canBuy(p, 'priest_judgment', GAME_DATA)).toBe(false);
     for (const [ids, next] of [
       [['sword_edge', 'sword_draw'], 'sword_swing'],
       [['archer_power', 'archer_fletch', 'archer_through'], 'archer_ricochet'],
       [['mage_power', 'mage_radius', 'mage_chain', 'mage_split'], 'mage_scorch'],
-      [['common_rapid', 'common_magazine', 'lazy_overtime', 'house_wall'], 'item_pillow'],
+      [['common_magazine', 'common_rapid', 'lazy_overtime', 'house_wall'], 'item_pillow'],
     ] as const) {
       for (const id of ids) {
         expect(canBuy(p, next, GAME_DATA), next).toBe(false);
@@ -182,12 +177,6 @@ describe('습격 전용 기술의 잠금', () => {
       }
       expect(canBuy(p, next, GAME_DATA), next).toBe(true);
     }
-  });
-  it('첫 습격만으로는 선행 기술을 건너뛰지 않는다', () => {
-    const p = newProgress();
-    p.gold = 1e9;
-    p.raidSeen = true;
-    for (const n of GAME_DATA.nodes.filter(n => n.afterRaid)) expect(canBuy(p, n.id, GAME_DATA)).toBe(false);
   });
 });
 
@@ -453,12 +442,8 @@ describe('글자 배치', () => {
     expect(isBigNode(node('mage_unlock'))).toBe(true);
     expect(isBigNode(node('sword_edge'))).toBe(false);
   });
-  it('영웅 가지의 습격 노드만 습격 테두리를 쓴다(집 물건 가지는 자기 색이 있다)', () => {
-    for (const id of ['sword_swing', 'sword_shove', 'archer_ricochet', 'archer_tower', 'mage_scorch', 'mage_wildfire', 'priest_lullaby', 'priest_judgment'])
-      expect(isRaidNode(node(id)), id).toBe(true);
-    for (const id of ['sword_whetstone', 'archer_eagle_call', 'mage_hearth', 'priest_group', 'sword_edge'])
-      expect(isRaidNode(node(id)), id).toBe(false);
-    expect(GAME_DATA.nodes.filter(n => n.branch === 'item').some(isRaidNode)).toBe(false);
+  it('예전 습격 기술도 마당에서 쓰는 보통 기술이라 테두리가 따로 없다', () => {
+    expect(GAME_DATA.nodes.some(isRaidNode)).toBe(false);
   });
 });
 

@@ -62,18 +62,19 @@ export class YardGrenades {
       if ((p.T -= dt) > 0) continue;
       this.flying.splice(i, 1);
       const damage = grenadePower(stats, this.data), { factor } = priestZone(stats, this.data);
+      const wide = spec.radius * (stats.priest.raidSlowRadius ?? 1);
       const reward = { ...stats, goldMult: stats.goldMult * b.idle.rate };
       for (const g of yard.guests) {
         if (!this.near(g)) continue;
         const m = g.monster, dx = m.wx - p.tx, dy = m.wy - p.ty;
-        if (dx * dx + dy * dy > (spec.radius + m.radius) ** 2) continue;
+        if (dx * dx + dy * dy > (wide + m.radius) ** 2) continue;
         const hit = damage * (m.vulnerable ?? 1);
         m.hp -= hit;
         if (m.hp <= 0) killMonster(m, 'priest', reward, out);
         else g.hush = { left: spec.slowSeconds, factor };
         this.onStrike?.(m, dx || dy ? Math.atan2(dx, dy) : Math.atan2(m.wx, m.wy), Math.min(1, hit / m.maxHp));
       }
-      out.push({ type: 'grenade', act: 'blast', x: p.tx, y: p.ty, radius: spec.radius });
+      out.push({ type: 'grenade', act: 'blast', x: p.tx, y: p.ty, radius: wide });
     }
     this.wait = Math.max(0, this.wait - dt * (stats.haste?.priest ?? 1));
     if (this.wait > 0 || !at || !active) return out;

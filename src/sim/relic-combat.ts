@@ -69,6 +69,8 @@ function closest(near: Monster[], at: Spot, reach: number, skip: Monster[]): Mon
 /** 판마다 별도 인스턴스. 동시에 날아가는 공격끼리, 습격과 들판 사이에 잔상·장판·연속 처치가 섞이지 않는다. */
 export class RelicCombat {
   breakTerrain?: BreakTerrain;
+  /** 마당에서 쏜 공격: 습격처럼 첫 타격이 주위도 얼린다 */
+  spreads = false;
   private readonly zones: Zone[] = [];
   private readonly echoes: { wait: number; shot: Projectile }[] = [];
   private streak = 0;
@@ -267,7 +269,7 @@ export class RelicCombat {
       }
       if (r.freeze) {
         // 습격은 첫 타격이 즉사여도 주위에 냉기를 남긴다. 관통·폭발이 겹쳐도 한 발에 한 번.
-        if (this.raid && !this.frostShots.has(p)) {
+        if ((this.raid || this.spreads) && !this.frostShots.has(p)) {
           this.frostShots.add(p);
           let spread = false;
           for (const m of near) {

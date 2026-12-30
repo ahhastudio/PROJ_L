@@ -338,6 +338,12 @@ export class CameraRig {
     const ahead = dist * (.2 * (1 - t) + .14 * THREE.MathUtils.smoothstep(this.view, .45, VIEW_FAR));
     const fx = Math.sin(this.bearing), fz = -Math.cos(this.bearing), back = dist * Math.cos(angle);
     const at = this.riseAt.set(hx + fx * ahead, this.aimHeight, hz + fz * ahead);
+    if (this.mode !== 'cat') {
+      // 집이 아래쪽 영웅 칸과 배치 판에 가리지 않게, 집이 화면에서 처지는 만큼 시선을 집 쪽으로 물린다
+      const low = -((-this.focusX - at.x) * fx + (this.focusY - at.z) * fz) - .16 * dist;
+      const shy = Math.min(16, Math.max(0, low) * THREE.MathUtils.smoothstep(t, .3, .6));
+      at.x -= fx * shy; at.z -= fz * shy;
+    }
     look.sub(eye).setLength(40).add(eye).lerp(at, s);
     eye.lerp(at.set(at.x - fx * back, at.y + dist * Math.sin(angle), at.z - fz * back), s);
     this.frameResult.anchorX *= 1 - s;

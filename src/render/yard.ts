@@ -10,6 +10,7 @@ import type { YardRails } from '../sim/yard-rails';
 import { OcclusionTrack, type Occluder, approachAlpha, type Point3 } from '../yard-occlusion';
 import { yardPlant } from './canopy';
 import { garden, house, type PropKind, type PropModel } from './models';
+import { harmRail } from './fence-harm';
 import type { Stage } from './scene';
 import { RelicPile } from './relic-pile';
 import { YardRepairs } from './repairs';
@@ -128,6 +129,7 @@ export class Yard {
     }
     add(yardGate(GATE_WIDTH), R, 0);
     this.gate = this.faders[this.faders.length - 1];
+    this.wearRails();
     this.raiseFence(false, 0);
     // 울타리가 내려가 있어도 마당의 끝이 보이게 땅에 흙길 띠를 두른다
     const edge = new THREE.Mesh(new THREE.RingGeometry(R - EDGE_WIDTH / 2, R + EDGE_WIDTH / 2, 96).rotateX(-Math.PI / 2), toonMaterial(EDGE_COLOR));
@@ -232,13 +234,26 @@ export class Yard {
   private readonly fallAxis = new THREE.Vector3();
   /** 앞길을 막는 문 자리의 칸(마당에서만) */
   private yardGateRail: THREE.Group | null = null;
+  /** 칸마다 다친 모습(x가 0..1)과 그리로 다가가는 값. 마지막은 문 자리의 칸 */
+  private rails: THREE.Vector2[] = [];
+  private readonly worn = new Float64Array(25);
+  private wearRails(): void {
+    this.rails = this.fence.map((s, i) => harmRail(s.rail, i, this.worn[i]));
+    this.yardGateRail?.removeFromParent();
+    this.yardGateRail = null;
+  }
   /** 때린 자리의 칸이 덜컹거린다. */
   joltRail(i: number): void { this.jolt[i] = 1; }
-  /** 칸마다 남은 힘만큼 집 쪽으로 기울고, 무너지면 안쪽으로 넘어진다. 집은 맞을 때 떨린다. */
+  /** 칸마다 남은 힘만큼 금이 가고 부러지며 집 쪽으로 기울고, 무너지면 안쪽으로 넘어진다. 집은 맞을 때 떨린다. */
   harmFence(rails: YardRails, shudder: number, dt: number): void {
     this.harmTime += dt;
     if (!this.yardGateRail) {
-      const from = this.fence[1], turn = new THREE.Group(), mesh = from.rail.clone();
+      const from = this.fence[1], turn = new THREE.Group(), mesh = from.rail.clone(true);
+      mesh.material = toonMaterial(0xffffff, { vertexColors: true });
+      mesh.material.defines = { ...(from.rail.material as THREE.MeshToonMaterial).defines };
+      for (const o of [...mesh.children]) mesh.remove(o);
+      addOutline(mesh, .035);
+      this.rails[24] = harmRail(mesh, 24, this.worn[24]);
       turn.rotation.y = from.bearing;
       turn.add(mesh);
       this.yardGateRail = new THREE.Group().add(turn);
@@ -246,10 +261,13 @@ export class Yard {
     }
     this.yardGateRail.visible = !this.staging;
     for (let i = 0; i < 25; i++) {
-      const s = this.fence[i], root = s?.fader.root ?? this.yardGateRail, down = rails.down(i), b = s?.bearing ?? 0;
+      const s = this.fence[i], root = s?.fader.root ?? this.yardGateRail, down = rails.down(i), b = s?.bearing ?? 0, harm = 1 - rails.life(i);
+      this.worn[i] += (harm - this.worn[i]) * (1 - Math.exp(-9 * dt));
+      if (Math.abs(this.worn[i] - harm) < .004) this.worn[i] = harm;
+      this.rails[i].x = this.worn[i];
       this.tilt[i] += ((down ? 1.42 : .34 * (1 - rails.life(i))) - this.tilt[i]) * (1 - Math.exp(-(down ? 9 : 5) * dt));
       this.jolt[i] *= Math.exp(-9 * dt);
-      const lean = this.tilt[i] + this.jolt[i] * .16 * Math.sin(this.harmTime * 46);
+      const lean = this.tilt[i] + this.jolt[i] * .16 * Math.sin(this.harmTime * 46) + (!down && harm > .85 ? .035 * Math.sin(this.harmTime * 11 + i) : 0);
       const foot = this.fallAxis.set(this.radius * Math.sin(b), .04, -this.radius * Math.cos(b)).clone();
       root.quaternion.setFromAxisAngle(this.fallAxis.set(-Math.cos(b), 0, -Math.sin(b)), lean);
       root.scale.y = YARD_FENCE;
@@ -376,6 +394,7 @@ export class Yard {
       f.parts = fadablesOf(f.root);
       this.fade(f, f.alpha, true);
     });
+    this.wearRails();
     const h = this.house;
     h.parts = fadablesOf(h.root);
     this.fade(h, h.alpha, true);

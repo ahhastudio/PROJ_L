@@ -25,6 +25,12 @@ export const TRIO_FINISH = {
   orb: { strike: .22, launch: .4 },
 } as const;
 
+/**
+ * 넷이 함께 쏘는 컷인의 시간표(초): 얼굴로 파고들지 않고 바로 넷이 한 박자에 함께 공격하고(hit), 저마다 제 칸을 깨뜨리고,
+ * 숨을 죽였다가(gathered) 네 칸이 한꺼번에 터진다(burst).
+ */
+export const FOUR_STRIKE = { hit: .4, gathered: .92, burst: 1.13 } as const;
+
 /** 4인 컷인 안에서 공유하는 동작과 신수 전환 시점. */
 export const SQUAD_CUT = { eyes: .4, cry: .464, guardian: .70 } as const;
 
@@ -163,6 +169,12 @@ export class CutIn {
   private live = false;
   private lead = 0;
   private tail = 0;
+  private ignite = 0;
+  private whole = 0;
+  private hold = 0;
+  /** 넷이 함께 쏘는 장면이 있다. resumes: 그 뒤에 신수가 이어받는다 */
+  gathers = false;
+  resumes = false;
   /** skipAfter 전에 들어온 건너뛰기(버리지 않고 모아 둔다) */
   private skipQueued = false;
 
@@ -170,16 +182,22 @@ export class CutIn {
 
   get active(): boolean { return this.live; }
   /** 발동의 진행 0..1(칸이 나오면 1) */
-  get ignition(): number { return this.live && this.t < 0 ? clamp01(1 + this.t / this.lead) : 1; }
+  get ignition(): number { return this.live && this.t < 0 ? clamp01((this.lead + this.t) / this.ignite) : 1; }
+  /** 넷이 함께 쏘기 시작한 뒤 흐른 초(아니면 음수) */
+  get strikeAge(): number { return this.gathers && this.live ? this.t : -1; }
+  /** 얼굴 컷인에서 신수가 칸을 찢기 직전(초). 넷이 함께 쏘는 장면은 그 앞을 모두 건너뛴다 */
+  private get holdAt(): number { return cutActTime(4, SQUAD_CUT.guardian) * this.total - .1; }
+  /** 얼굴 컷인이 보여 줄 때(초): 넷이 쏘는 동안에는 멈춰 있다 */
+  get shown(): number { return this.gathers ? this.holdAt + Math.max(0, this.t - this.hold) : this.t; }
   /** 칸이 나온 때부터 흐른 시간(초, 발동 중에는 음수) */
   get elapsed(): number { return this.t; }
   /** 마당에서 대형을 잡기 시작한 뒤 흐른 시간(초) */
   get sinceStart(): number { return this.t + this.lead; }
   /** 그림의 전체 길이(초, 발사 박자가 이어받는 부분까지) */
-  get total(): number { return this.duration + this.tail; }
+  get total(): number { return this.whole; }
   get remaining(): number { return this.live ? Math.max(0, this.duration - this.t) : 0; }
   /** 전체 진행 0..1 */
-  get progress(): number { return this.live ? clamp01(this.t / Math.max(1e-6, this.total)) : 0; }
+  get progress(): number { return this.live ? clamp01(this.shown / Math.max(1e-6, this.total)) : 0; }
   get count(): number { return this.n; }
   /** sim 시간 배율: 도는 동안 0 */
   get timeScale(): number { return this.live ? 0 : 1; }
@@ -189,10 +207,17 @@ export class CutIn {
     return clamp01(1 - (this.duration - this.t) / Math.max(1e-6, this.c.snapSeconds));
   }
 
-  start(seconds: number, count: number, lead = 0, tail = 0): void {
-    this.lead = Math.max(0, finite(lead));
+  /** gather: 넷이 함께 쏘는 장면을 끼운다. dive: 발동 가운데 보여 줄 몫(카메라가 얼굴로 파고들기 전에 끊는다), resumes: 신수가 이어받는다(아니면 거기서 끝난다) */
+  start(seconds: number, count: number, lead = 0, tail = 0, gather?: { dive: number; resumes: boolean }): void {
+    this.ignite = Math.max(1e-6, finite(lead));
+    this.lead = Math.max(0, finite(lead)) * (gather?.dive ?? 1);
     this.tail = Math.max(0, finite(tail));
     this.duration = Math.max(this.c.snapSeconds, finite(seconds) - this.tail);
+    this.whole = this.duration + this.tail;
+    this.gathers = !!gather;
+    this.resumes = !!gather?.resumes;
+    this.hold = gather ? FOUR_STRIKE.burst - .12 : 0;
+    if (gather) this.duration = gather.resumes ? this.duration - this.holdAt + this.hold : FOUR_STRIKE.burst;
     this.n = Math.max(1, Math.floor(count));
     this.t = 0 - this.lead;
     this.live = true;

@@ -12,6 +12,8 @@ export class Magazines {
 
   private size(c: number, s: Trait): number { return Math.max(1, this.tune.magazine[c] + (s.magazine ?? 0)); }
   private seconds(c: number, s: Trait): number { return Math.max(.01, this.tune.reload[c] * (s.reload ?? 1)); }
+  /** 다 쓰고 헥헥거리는 동안 클릭한 공격의 간격 배율 */
+  static readonly TIRED = 2;
   /** 두 발 사이(초) */
   gap(cls: ClassId, s: Trait): number { return this.tune.gap[CLASS_ORDER.indexOf(cls)] * (s.rapidGap ?? 1); }
   rounds(cls: ClassId, s: Trait): number { const c = CLASS_ORDER.indexOf(cls); return Math.max(0, this.size(c, s) - this.spent[c]); }
