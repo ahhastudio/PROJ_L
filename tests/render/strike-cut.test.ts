@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Euler, Vector3 } from 'three';
 import { fourFinisher } from '../../src/union-cinema';
 import { FOUR_STRIKE } from '../../src/spectacle';
-import { panelTime, swordCut } from '../../src/render/strike-cut';
+import { panelTime, strikeFocus, swordCut } from '../../src/render/strike-cut';
 
 function sweepAt(frame: number) {
   const since = panelTime('sword', FOUR_STRIKE.hit + frame / 60) - FOUR_STRIKE.hit;
@@ -56,5 +56,25 @@ describe('4인 컷인의 검', () => {
       expect(next.fore.y).toBeLessThanOrEqual(prev.fore.y + .001);
       prev = next;
     }
+  });
+});
+
+describe('4인 컷인 카메라', () => {
+  it('얼굴로 다가간 뒤 공격할 때 한 번만 열고 마지막 자세를 유지한다', () => {
+    for (const cls of ['sword', 'archer', 'mage', 'priest'] as const) {
+      const frame = (t: number) => strikeFocus(cls, t, false);
+      expect(frame(-FOUR_STRIKE.hit)).toEqual({ push: 0, close: 1 });
+      expect(frame(-.1)).toEqual({ push: 1, close: 1 });
+      let previous = frame(-.1).close;
+      for (let n = -11; n <= 12; n++) {
+        const { close } = frame(n / 120);
+        expect(close).toBeLessThanOrEqual(previous);
+        previous = close;
+      }
+      expect(frame(.04).close).toBe(0);
+      expect(frame(FOUR_STRIKE.burst - FOUR_STRIKE.hit).close).toBe(0);
+      expect(strikeFocus(cls, -.1, true).close).toBe(0);
+    }
+    expect(strikeFocus('mage', -.05, false).close).toBeLessThan(strikeFocus('sword', -.05, false).close);
   });
 });

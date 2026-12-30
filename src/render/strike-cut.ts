@@ -5,18 +5,18 @@ import * as THREE from 'three';
 import { FOUR_STRIKE } from '../spectacle';
 import { fourFinisher } from '../union-cinema';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
-import { WEAPON_TIP, createMotionActor } from './assets';
+import { FACE_SIZE_DEFAULT, FACE_SOCKET, WEAPON_TIP, createMotionActor } from './assets';
 import { strikeGust } from './hero-wind';
 import { attackPose } from './hero-pose';
 
 /** 칸이 열리기 시작해 다 날아갈 때까지(초) */
 const OPEN = .75;
 // 4분할 여백과 카메라 회전각, 빛줄기 굵기, 좌우 반전 없이 무기가 안쪽을 향하는 칸(-1 왼쪽, 1 오른쪽)
-const LOOK: Record<ClassId, { padding: number; yaw: number; wide: number; side: 1 | -1 }> = {
-  sword: { padding: 4.45, yaw: -.18, wide: .044, side: -1 },
-  archer: { padding: 1.29, yaw: -1.34, wide: .028, side: -1 },
-  mage: { padding: 1.02, yaw: .12, wide: .038, side: 1 },
-  priest: { padding: 1.05, yaw: -.08, wide: .034, side: -1 },
+const LOOK: Record<ClassId, { padding: number; yaw: number; wide: number; side: 1 | -1; faceYaw: number }> = {
+  sword: { padding: 4.45, yaw: -.18, wide: .044, side: -1, faceYaw: .38 },
+  archer: { padding: 1.29, yaw: -1.34, wide: .028, side: -1, faceYaw: .23 },
+  mage: { padding: 1.02, yaw: .12, wide: .038, side: 1, faceYaw: .16 },
+  priest: { padding: 1.05, yaw: -.08, wide: .034, side: -1, faceYaw: -.31 },
 };
 // 베기가 끝나면 파편이 흩어질 때까지 손과 검, 카메라를 같은 시각에 고정한다.
 const SLASH_END = .095;
@@ -42,12 +42,21 @@ export function swordCut(attack: number | null, since: number) {
     return across.clone().multiplyScalar(r).addScaledVector(forward, z).addScaledVector(normal, bend).toArray();
   };
   const blade = -105 + 169 * sweep(-.105, SLASH_END);
-  pose.armR = arc(-70 + 128 * sweep(-.14, .085), -.43);
-  const foreR = arc(-48 + 98 * sweep(-.12, .09), .26);
+  pose.armR = arc(-70 + 128 * sweep(-.14, .085), -.43 - .55 * (1 - turn));
+  const reach = sweep(-.12, .09);
+  const foreR = arc(-58 + 108 * reach, -.28 + .54 * reach);
   pose.armL = [.8, .2 - .54 * turn, .55 - 1.3 * turn];
   pose.wy = arc(blade);
   pose.wz = arc(blade + 90);
   return { ...pose, foreR, head: -.52 * pose.spin };
+}
+
+// 먼저 눈에 다가가고, 팔이 나가는 박자에 네 칸을 함께 연다.
+export function strikeFocus(cls: ClassId, since: number, calm: boolean) {
+  const push = THREE.MathUtils.smoothstep(since, -FOUR_STRIKE.hit, -.105);
+  // 마법사는 지팡이가 먼저 렌즈 앞을 지나므로 두 프레임 일찍 연다.
+  const close = calm ? 0 : 1 - THREE.MathUtils.smoothstep(since + (cls === 'mage' ? .033 : 0), -.044, .039);
+  return { push, close };
 }
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -119,6 +128,7 @@ vec3 panel(int i, vec2 p) {
   c = mix(c, mix(INK, HOT, hit), edge * (1. - b.a));
   vec3 f = pow(b.rgb / max(.01, b.a), vec3(1. / 2.2));
   f = mix(f, f * f * (3. - 2. * f), .3) * mix(vec3(.62, .55, .78), vec3(1.06), lit);
+  f *= 1. + .26 * gain * smoothstep(-.4, -.085, since) * (1. - smoothstep(-.045, .015, since));
   f += dye[i] * lit * .34 * exp(-d * 3.2);
   c = mix(c, f, b.a);
   c = mix(c, HOT, .38 * gain * (since < 0. ? 0. : exp(-since / .035)));
@@ -278,7 +288,7 @@ void main() {
 }
 `;
 
-interface Booth { scene: THREE.Scene; sun: THREE.DirectionalLight; actor: ReturnType<typeof createMotionActor>; tip: THREE.Object3D | null }
+interface Booth { scene: THREE.Scene; sun: THREE.DirectionalLight; actor: ReturnType<typeof createMotionActor>; tip: THREE.Object3D | null; eyes: THREE.Object3D | undefined }
 
 export class StrikeCut {
   private booths?: Record<ClassId, Booth>;
@@ -298,6 +308,8 @@ export class StrikeCut {
   private readonly scene = new THREE.Scene();
   private readonly eye = new THREE.Camera();
   private readonly size = new THREE.Vector2();
+  private readonly focus = new THREE.Vector3();
+  private readonly eyePosition = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   private readonly clearColor = new THREE.Color();
   private cast: ClassId[] = [];
@@ -306,6 +318,7 @@ export class StrikeCut {
   private open = -1;
   private on = false;
   private posed = false;
+  private calm = false;
 
   constructor(colors: Record<ClassId, string>) {
     this.colors = colors;
@@ -324,7 +337,7 @@ export class StrikeCut {
       this.booths = Object.fromEntries(CLASS_ORDER.map((cls) => {
         const scene = new THREE.Scene(), sun = new THREE.DirectionalLight(0xffffff, 2.6), actor = createMotionActor(cls);
         scene.add(new THREE.HemisphereLight(0xfff9ee, 0xa59698, 1.5), sun, sun.target, actor.object);
-        return [cls, { scene, sun, actor, tip: actor.object.getObjectByName(WEAPON_TIP) ?? null }];
+        return [cls, { scene, sun, actor, tip: actor.object.getObjectByName(WEAPON_TIP) ?? null, eyes: actor.object.getObjectByName(FACE_SOCKET) }];
       })) as Record<ClassId, Booth>;
     } catch { return false; }
     const u = this.quad.material.uniforms;
@@ -380,6 +393,7 @@ export class StrikeCut {
     u.at.value = Math.min(this.t, FOUR_STRIKE.burst);
     u.burst_age.value = burst < 0 ? -1 : burst;
     u.open_age.value = this.open;
+    this.calm = calm;
     u.gain.value = calm ? .3 : 1;
   }
 
@@ -424,7 +438,6 @@ export class StrikeCut {
       const cam = this.cam;
       // 검이 렌즈를 가로지를 때 원근이 과장되지 않게 검사만 더 먼 곳에서 좁은 화각으로 담는다.
       cam.fov = cls === 'sword' ? 49 : shot.fov;
-      cam.updateProjectionMatrix();
       const lift = cls === 'priest' ? .55 * THREE.MathUtils.smoothstep(since, -.09, .09) : 0;
       const pan = cls === 'sword' ? THREE.MathUtils.smoothstep(since, -.12, .065) : 0;
       this.v.set(-shot.lookRight + .28 * pan, shot.lookUp + lift + .05 * pan, shot.lookAhead);
@@ -433,8 +446,23 @@ export class StrikeCut {
       const portrait = cls === 'sword' ? THREE.MathUtils.clamp(1.32 / aspect, 1, 2.5) : aspect < 1 ? 1.12 : 1;
       const dist = (cls === 'sword' ? look.padding - .35 * pan : Math.hypot(shot.right, shot.ahead) * look.padding) * portrait;
       cam.position.set(Math.sin(az) * dist, cls === 'sword' ? 1.05 : shot.up + lift, Math.cos(az) * dist);
+      const { push, close } = strikeFocus(cls, since, this.calm || !b.eyes);
+      if (b.eyes && close > 0) {
+        const target = b.eyes.getWorldPosition(this.focus);
+        const head = b.eyes.userData.faceSize ?? FACE_SIZE_DEFAULT;
+        const span = head * (3.24 - 1.48 * push) * Math.max(1, 1.02 / aspect);
+        const distance = 2.6 - .52 * push;
+        const forward = b.eyes.getWorldDirection(this.eyePosition);
+        forward.y = cls === 'priest' ? -.22 : 0;
+        forward.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, look.faceYaw);
+        target.y -= .04;
+        cam.position.lerp(forward.multiplyScalar(distance).add(target), close);
+        this.v.lerp(target, close);
+        cam.fov = THREE.MathUtils.lerp(cam.fov, THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distance))), close);
+      }
+      cam.updateProjectionMatrix();
       cam.lookAt(this.v);
-      cam.rotateZ(shot.roll);
+      cam.rotateZ(THREE.MathUtils.lerp(shot.roll, -look.side * (.12 + .08 * push), close));
       cam.updateMatrixWorld();
       if (b.tip) b.tip.getWorldPosition(this.v); else this.v.set(0, 1.1, .7);
       this.v.applyMatrix4(cam.matrixWorldInverse);
