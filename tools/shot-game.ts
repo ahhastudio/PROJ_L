@@ -133,7 +133,7 @@ const gameYard: Scenario = async (ctx) => {
   check(ctx, s.mode === 'yard', '새 게임은 마당에서 시작');
   check(ctx, s.runs === 0 && s.gold === 0, '저장 없음 → 새 진행(판 0, 골드 0)');
   check(ctx, s.x === 0 && Math.abs(s.y - 11.5) < 1e-6 && s.aim === 0, '북쪽 문 앞 (0, 11.5)에서 정북을 본다');
-  check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree:not(.hud-codexbtn, .hud-guardbtn)') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
+  check(ctx, !(await visible(ctx, '.hint')) && await visible(ctx, '.hud-tree:not(.hud-codexbtn)') === !ctx.device, '조작 설명은 없고 스킬 아이콘이 있다');
   check(ctx, await visible(ctx, '.hud-map') && !(await visible(ctx, '.hud-charge')) && !(await visible(ctx, '.hud-top')), '미니맵이 보이고 차지 게이지·거리 바는 없다');
   await snap(ctx, 'game-yard');
 };
@@ -490,7 +490,7 @@ const gameTreeHouse: Scenario = async (ctx) => {
   await frames(ctx, 2);
   await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
   await frames(ctx, 2);
-  await page.locator('.hud-tree:not(.hud-codexbtn, .hud-guardbtn)').dispatchEvent('pointerdown');
+  await page.locator('.hud-tree:not(.hud-codexbtn)').dispatchEvent('pointerdown');
   await waitState(ctx, '스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   await page.waitForTimeout(300);
   for (let i = 0; i < 4; i++) { await page.locator('[aria-label="Zoom out"]').click(); await page.waitForTimeout(150); }
@@ -503,9 +503,9 @@ const gameTree: Scenario = async (ctx) => {
   await frames(ctx, 2);
   await page.evaluate(() => window.__game!.debugGold(1e6));
   await frames(ctx, 4);
-  check(ctx, await page.evaluate(() => document.querySelector('.hud-tree:not(.hud-codexbtn, .hud-guardbtn)')!.classList.contains('glow')), '살 수 있는 스킬이 있으면 스킬 아이콘이 반짝인다');
+  check(ctx, await page.evaluate(() => document.querySelector('.hud-tree:not(.hud-codexbtn)')!.classList.contains('glow')), '살 수 있는 스킬이 있으면 스킬 아이콘이 반짝인다');
   await snap(ctx, 'game-tree-icon');
-  await page.locator('.hud-tree:not(.hud-codexbtn, .hud-guardbtn)').dispatchEvent('pointerdown');
+  await page.locator('.hud-tree:not(.hud-codexbtn)').dispatchEvent('pointerdown');
   const t = await waitState(ctx, '아이콘으로 스킬트리 열기', (s) => s.mode === 'tree' && s.treeOpen);
   check(ctx, t.suspended, '트리 동안 게임 입력 멈춤');
   check(ctx, !(await visible(ctx, '.hud-top')), '트리 동안 HUD 숨김');
@@ -2195,7 +2195,7 @@ const gameCodex: Scenario = async (ctx) => {
   await snap(ctx, 'game-codex-map');
 };
 
-// 빨랫줄 메뉴: 처음에는 스킬과 골드 수건뿐이고, 유물과 신수를 얻으면 하나씩 떨어져 걸린다.
+// 빨랫줄 메뉴: 처음에는 스킬과 골드 수건뿐이고, 유물을 얻으면 떨어져 걸린다. 신수를 얻어도 메뉴는 늘지 않는다.
 const gameLine: Scenario = async (ctx) => {
   const { page } = ctx;
   await frames(ctx, 3);
@@ -2213,7 +2213,7 @@ const gameLine: Scenario = async (ctx) => {
   check(ctx, await hudText(ctx, '.hud-codexbtn .q-count') === '1', '안 본 유물 수가 붙는다');
   await page.evaluate(() => { window.__game!.debugGold(1e15); window.__game!.debugBuyAll(); });
   await frames(ctx, 3);
-  check(ctx, await pegs() === 'Skills,Relics*,Guardians*', `신수를 얻으면 신수가 걸린다 (${await pegs()})`);
+  check(ctx, await pegs() === 'Skills,Relics*', `신수를 얻어도 메뉴는 늘지 않는다 (${await pegs()})`);
   await page.waitForTimeout(2800);
   await snap(ctx, 'game-line-full');
   await page.keyboard.press('KeyT');
@@ -2223,7 +2223,7 @@ const gameLine: Scenario = async (ctx) => {
   await page.keyboard.press('Escape');
   await waitState(ctx, '트리 닫기', (s) => s.mode === 'yard');
   await frames(ctx, 2);
-  check(ctx, await pegs() === 'Skills,Relics*,Guardians*', '스킬창을 다녀와도 메뉴는 그대로다');
+  check(ctx, await pegs() === 'Skills,Relics*', '스킬창을 다녀와도 메뉴는 그대로다');
 };
 
 // 습격에 진 뒤: 망가진 집과 잔해 → 덧댄 집 → 원래 집. 혼자면 주인공이 마당을 쓴다.

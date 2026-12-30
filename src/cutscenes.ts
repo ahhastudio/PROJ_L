@@ -18,7 +18,6 @@ const attacks = [...charged, ...unions.map(({ id, members }) => ({
 }))];
 const sieges = [
   { id: 'siege', name: '결계 붕괴 — 신수 없이 4인' },
-  { id: 'siege_guarded', name: '신수의 수호 — 신수와 함께 4인' },
   { id: 'siege_weak', name: '버틴 결계 — 힘이 모자란 4인' },
 ] as const;
 const rebuffs = [

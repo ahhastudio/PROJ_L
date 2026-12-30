@@ -280,8 +280,8 @@ function meetSeal(p: Projectile, lord: Monster, x: number, stats: PartyStats, ou
 export const HUMAN_WARD = { deep: 90, radius: 240, top: 300 } as const;
 
 /**
- * 인간 성은 결계에 직접 부딪힌 한 발로만 판정한다. 네 영웅이 함께 쏘고, 따라온 신수가 없고, 남은 힘이 성의 체력 이상이면 뚫는다.
- * 신수는 사람을 지키므로 하나라도 따라오면 결계에 힘을 보탠다. 주변 폭발과 유물로는 우회할 수 없다.
+ * 인간 성은 결계에 직접 부딪힌 한 발로만 판정한다. 네 영웅이 함께 쏘고, 남은 힘이 성의 체력 이상이면 뚫는다.
+ * 신수가 깨어 있든 아니든 판정은 같다. 주변 폭발과 유물로는 우회할 수 없다.
  */
 function meetWard(p: Projectile, castle: Monster, at: number, x: number, stats: PartyStats, out: SimEvent[]): void {
   p.d = at;
@@ -289,7 +289,7 @@ function meetWard(p: Projectile, castle: Monster, at: number, x: number, stats: 
   p.blast = 0;
   if (!p.extra) {
     const ratio = p.power * steadyMult(stats.relic, castle) / castle.hp;
-    const hold: WardHold['hold'] | null = p.union?.members.length !== CLASS_ORDER.length ? 'team' : stats.union.spirits?.length ? 'guardians' : ratio < 1 ? 'weak' : null;
+    const hold: WardHold['hold'] | null = p.union?.members.length !== CLASS_ORDER.length ? 'team' : ratio < 1 ? 'weak' : null;
     if (hold) out.push({ type: 'wardBlocked', hold, ratio });
     else killMonster(castle, 'union', stats, out);
   }

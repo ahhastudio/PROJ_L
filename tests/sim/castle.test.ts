@@ -10,7 +10,7 @@ import { monsterHp } from '../../src/sim/spawn';
 import { HUMAN_WARD } from '../../src/sim/projectiles';
 import { computeStats } from '../../src/sim/stats';
 import { CLASS_ORDER, type ClassId, type FoeId, type Launch, type PartyStats, type Progress } from '../../src/sim/types';
-import { castleAim, findUnion, guardiansResting, restGuardians, unionPower } from '../../src/sim/unions';
+import { castleAim, findUnion, restGuardians, unionPower } from '../../src/sim/unions';
 import { WARD_FACE } from '../../src/ending-cinema';
 
 const data = GAME_DATA;
@@ -44,7 +44,7 @@ describe('인간 성', () => {
     expect(hp).toBeLessThan(lord * 1.5);
   });
 
-  it('네 영웅이 신수 없이 충분한 힘으로 함께 쏘아야만 결계를 뚫고 무너뜨린다', () => {
+  it('네 영웅이 충분한 힘으로 함께 쏘아야만 결계를 뚫고 무너뜨린다', () => {
     expect(shoot(1e12)).toMatchObject({ castle: 'fallen', ward: undefined });
     // 혼자, 둘, 셋은 아무리 세도 막힌다
     for (const members of [[], ['sword', 'archer'], ['sword', 'archer', 'mage']] as ClassId[][]) {
@@ -52,13 +52,14 @@ describe('인간 성', () => {
     }
   });
 
-  it('신수가 하나라도 따라오면 결계에 힘을 보태 아무리 세도 막힌다', () => {
+  it('신수가 깨어 있어도 판정은 같다: 힘이 넉넉하면 무너지고 모자라면 막힌다', () => {
     for (const guardians of [['priest'], ['sword', 'mage'], CLASS_ORDER] as ClassId[][]) {
-      expect(shoot(1e12, CLASS_ORDER, guardians)).toMatchObject({ castle: 'hit', ward: { hold: 'guardians' } });
+      expect(shoot(1e12, CLASS_ORDER, guardians)).toMatchObject({ castle: 'fallen', ward: undefined });
+      expect(shoot(1e5, CLASS_ORDER, guardians)).toMatchObject({ castle: 'hit', ward: { hold: 'weak' } });
     }
   });
 
-  it('신수가 없어도 남은 힘이 성의 체력보다 모자라면 막히고, 얼마나 모자란지 알려 준다', () => {
+  it('남은 힘이 성의 체력보다 모자라면 막히고, 얼마나 모자란지 알려 준다', () => {
     const { ward, castle } = shoot(1e5);
     expect(castle).toBe('hit');
     expect(ward!.hold).toBe('weak');
@@ -97,7 +98,7 @@ describe('인간 성', () => {
   });
 });
 
-describe('신수를 쉬게 두기', () => {
+describe('인간 성으로 쏘는 한 발에는 신수가 따라나서지 않는다', () => {
   const grown = (): Progress => {
     const p = newProgress();
     for (const n of data.nodes) p.levels[n.id] = n.maxLevel;
@@ -110,16 +111,8 @@ describe('신수를 쉬게 두기', () => {
     expect([off.union.spirits, off.union.beasts, off.union.spiritLevels]).toEqual([[], [], {}]);
     const spec = findUnion(CLASS_ORDER, data)!;
     expect(unionPower(spec, off, 1, data.balance)).toBe(unionPower(spec, on, 1, data.balance));
-    // 다 키운 네 영웅이면 신수 없이 뚫고도 남는다
+    // 다 키운 네 영웅이면 뚫고도 남는다
     expect(unionPower(spec, off, 1, data.balance)).toBeGreaterThan(hp * 100);
-  });
-
-  it('성이 무너지면 신수가 돌아오고, 그 뒤로는 쉬게 둘 수 없다', () => {
-    const p: Progress = { ...newProgress(), guardiansRest: true };
-    expect(guardiansResting(p)).toBe(true);
-    applyRunResult(p, { distance: 100, kills: 0, gold: 0, demonLordKilled: false, landmarksKilled: [], castle: 'fallen' }, data);
-    expect([p.guardiansRest, guardiansResting(p)]).toEqual([false, false]);
-    expect(guardiansResting({ guardiansRest: true, castleFallen: true })).toBe(false);
   });
 });
 

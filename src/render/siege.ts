@@ -1,9 +1,9 @@
-// 네 영웅의 합동기가 인간 성의 결계에 닿은 뒤의 장면: 뚫고 무너뜨리거나, 신수가 막아서거나, 힘이 모자라 튕겨 나온다.
+// 네 영웅의 합동기가 인간 성의 결계에 닿은 뒤의 장면: 뚫고 무너뜨리거나, 힘이 모자라 튕겨 나온다.
 // 겉모습은 엔딩(finale.ts)과 같은 띠를 쓰고, 같은 자리에서 불린다. 판 결과를 저장한 뒤에만 시작한다.
 import * as T from 'three';
 import type { SoundOutput } from '../audio/mixer';
 import { tr } from '../i18n';
-import { kick, STRIKE_OUT, WARD_FACE } from '../ending-cinema';
+import { kick, WARD_FACE } from '../ending-cinema';
 import { BEATS, HERO_FLIGHT, repelAt, SIEGE, siegeSeconds, siegeSpeed, siegeTip, type SiegeKind } from '../siege-cinema';
 import type { WardHold } from '../sim/types';
 import { formatNumber } from '../ui/format';
@@ -18,10 +18,10 @@ import { fxTime } from './toon-fx';
 import type { World } from './world';
 
 const IMPACT = .26;
-const CALLS = ['tiger', 'dragon', 'phoenix', 'tortoise'] as const, SHOTS = ['sword', 'archer', 'mage', 'priest'] as const;
+const SHOTS = ['sword', 'archer', 'mage', 'priest'] as const;
 
-/** hold가 없으면 결계를 뚫은 것이다. guardians: 따라온 신수의 번호(직업 순서), gold: 성에서 번 골드, colors: 네 영웅의 색 */
-export interface SiegeCast { hold?: WardHold; guardians: readonly number[]; gold: number; colors: readonly number[]; }
+/** hold가 없으면 결계를 뚫은 것이다. gold: 성에서 번 골드, colors: 네 영웅의 색 */
+export interface SiegeCast { hold?: WardHold; gold: number; colors: readonly number[]; }
 
 export class Siege {
   /** 엔딩과 달리 끝나면 바로 마당으로 돌아간다. */
@@ -33,7 +33,7 @@ export class Siege {
   skip = false;
   private skipped = false;
   private readonly kind: SiegeKind;
-  private readonly order: readonly number[];
+  private readonly order: readonly number[] = [0, 1, 2, 3];
   private readonly castle: SiegeScene;
   private readonly lens: EndingLens;
   private readonly layer = document.createElement('div');
@@ -46,11 +46,10 @@ export class Siege {
 
   constructor(private readonly stage: Stage, private readonly world: World, private readonly at: number, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
               shot: ProjVisual, private readonly cast: SiegeCast, touch: boolean, private readonly shake: number) {
-    this.kind = cast.hold ? (cast.hold.hold === 'guardians' ? 'guardians' : 'weak') : 'break';
-    this.order = this.kind === 'guardians' ? cast.guardians : [0, 1, 2, 3];
+    this.kind = cast.hold ? 'weak' : 'break';
     this.scene = stage.scene;
     this.castle = new SiegeScene(stage, world, at, shot, shake, this.kind, this.order, cast.hold?.ratio ?? 1, cast.colors);
-    this.lens = new EndingLens(stage, this.kind === 'guardians' ? undefined : cast.colors.map(c => new T.Color(c)));
+    this.lens = new EndingLens(stage, cast.colors.map(c => new T.Color(c)));
     world.showLandmarks(false);
     stage.mood.clear();
     stage.mood.tint(0xffc24a);
@@ -60,7 +59,7 @@ export class Siege {
     this.layer.className = 'finale';
     this.flash.className = 'finale-light';
     this.message.className = 'finale-message';
-    const [title, line] = this.words(touch), sub = document.createElement('strong');
+    const [title, line] = this.words(), sub = document.createElement('strong');
     this.message.textContent = title; sub.textContent = line;
     this.message.append(sub);
     this.skipHint.textContent = touch ? tr('Tap to skip') : tr('Skip  [Esc]');
@@ -70,9 +69,8 @@ export class Siege {
     this.update(0);
   }
 
-  private words(touch: boolean): [string, string] {
+  private words(): [string, string] {
     if (this.kind === 'break') return [tr('Human Castle Taken!'), tr('Gold +{0}', formatNumber(this.cast.gold))];
-    if (this.kind === 'guardians') return [tr('The guardians protect the humans!'), tr(touch ? 'Let your guardians rest, then attack with all four heroes.' : 'Let your guardians rest [G], then attack with all four heroes.')];
     return [tr('The barrier holds!'), tr('You have {0}% of the power it takes.', Math.min(99, Math.max(1, Math.floor(this.cast.hold!.ratio * 100))))];
   }
 
@@ -105,11 +103,6 @@ export class Siege {
     play(.001, 'wardClash', .95);
     order.forEach((c, i) => {
       const at = BEATS[i];
-      if (kind === 'guardians') {
-        play(at - STRIKE_OUT + .04, CALLS[c], .46);
-        play(at, 'assemble', .42, 1 + .1 * i); play(at, 'pulse', .4, .8 + .1 * i);
-        return;
-      }
       play(at - HERO_FLIGHT, SHOTS[c], .55);
       if (kind === 'break') { play(at, 'wardCrack', .7 + .08 * i, .9 + .1 * i); play(at, 'stone', .4, 1.1 + .08 * i); }
       else play(at, 'wardCrack', .42, 1.25 + .06 * i);
@@ -121,7 +114,6 @@ export class Siege {
       return;
     }
     play(end, 'wardClash', 1, .82); play(end + .05, 'denied', .5, .75);
-    if (kind === 'guardians') play(end + .2, 'roar', .4, .8);
   }
 
   dispose(): void {

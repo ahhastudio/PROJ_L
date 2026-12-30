@@ -40,7 +40,7 @@ import * as THREE from 'three';
 import { Stage, simToWorld } from './render/scene';
 import { World } from './render/world';
 import { OwnedKV, SAVE_KEY, loadProgress, resetProgress, saveProgress, type KV } from './save/save';
-import { UnionPick, castleAim, fourAwake, canJoin, guardiansResting, openBeasts, restGuardians, tickCooldowns } from './sim/unions';
+import { UnionPick, castleAim, fourAwake, canJoin, openBeasts, restGuardians, tickCooldowns } from './sim/unions';
 import { CompanionSim, stayHome } from './sim/companions';
 import { GAME_DATA } from './sim/data';
 import { chaseView, endGlide, launchRush, launchSpeedCap } from './chase';
@@ -350,8 +350,8 @@ const GROUP_WIDE = 0.05;
 /** 고양이 페이지에서 고르는 장면: 뼈에서 불러오기, 고양이로 공격하기 */
 export type CatScene = 'wake' | 'attack';
 
-/** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_guarded: 신수가 지켜 낸다, siege_weak: 힘이 모자란다, rebuff_*: 혼자 쏜 공격이 마왕성의 결계에 막힌다 */
-export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_guarded' | 'siege_weak' | 'rebuff_sword' | 'rebuff_archer' | 'rebuff_mage' | 'dragon_hunt' | 'dragon_fire' | 'tree_bee' | 'dwarf_fire' | 'knights' | 'sky_four' | 'sky_solo';
+/** 컷씬 모아보기에서 고르는 장면. siege: 인간 성이 무너진다, siege_weak: 힘이 모자란다, rebuff_*: 혼자 쏜 공격이 마왕성의 결계에 막힌다 */
+export type PreviewScene = 'hire' | 'guardian' | 'attack' | 'ending' | 'siege' | 'siege_weak' | 'rebuff_sword' | 'rebuff_archer' | 'rebuff_mage' | 'dragon_hunt' | 'dragon_fire' | 'tree_bee' | 'dwarf_fire' | 'knights' | 'sky_four' | 'sky_solo';
 
 export class Game {
   readonly progress: Progress;
@@ -504,10 +504,6 @@ export class Game {
   private alertLeft = 0;
   /** 용이 깨어났다는 알림까지 남은 시간(초). 결과 창에 가리지 않게 마당에 돌아온 뒤에 센다. */
   private dragonNews = 0;
-  /** 신수를 쉬게 두었어도 노드로 깨어 있는 신수들 */
-  private guardians: readonly ClassId[] = [];
-  /** 신수가 인간 성을 지켜 낸 뒤, 쉬게 두는 단추를 아직 누르지 않았다. */
-  private restHint = false;
   private readonly reveals: Reveal[] = [];
   private unlocks?: Unlocks;
   private intro: Opening | null = null;
@@ -641,7 +637,6 @@ export class Game {
       }
       if (e.code === 'KeyM') this.toggleMap();
       else if (e.code === 'KeyC' && !e.repeat) this.toggleCodex();
-      else if (e.code === 'KeyG' && !e.repeat) this.toggleGuardians();
       else if (e.code === 'KeyZ') this.toggleAlarm();
       else if (e.code === 'KeyR') { if (!e.repeat && this.alarmInReach()) this.hud.slash(); }
       else if (['Minus', 'NumpadSubtract', 'Equal', 'NumpadAdd'].includes(e.code)) this.zoomMinimap(/^(Minus|NumpadSubtract)$/.test(e.code) ? -1 : 1);
@@ -779,7 +774,7 @@ export class Game {
     this.effects.life = (p) => shotLife(p, this.run?.stats ?? this.stats);
     this.effects.setLaunchOrigin((cls, out) => this.party.weaponTip(cls, out));
     uiRoot.style.setProperty('--coin', `url(${coinUrl()})`);      // 골드 칸의 금화 그림(hud.css)
-    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onHung: () => this.audio.play('upgrade', .3), onGuardians: () => this.toggleGuardians(), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid(), onInteract: () => { this.interact = this.atDoor; } });
+    this.hud = new Hud(uiRoot, { maxDistance: b.roadLength, wards: this.data.zones.gatekeepers, sectors: this.data.sectors, onSlot: (slot) => this.input.tapSlot(slot), onTree: () => this.input.tapTree(), onMap: () => this.toggleMap(), onCodex: () => this.toggleCodex(), onHung: () => this.audio.play('upgrade', .3), onAlarm: () => this.toggleAlarm(), raidPull: b.raid.pull, onSlash: () => this.audio.play('slice', .3, 1.25), onPull: () => this.pullRaid(), onInteract: () => { this.interact = this.atDoor; } });
     this.worldMap = new WorldMap(uiRoot, this.data);
     this.worldMap.onDismiss = () => this.closeMap();
     this.codex = new Codex(uiRoot, this.data);
@@ -916,8 +911,6 @@ export class Game {
   playPreview(scene: PreviewScene, cast: readonly ClassId[], done: () => void, guardians = 5): void {
     // 신수가 자란 모습을 레벨마다 볼 수 있다
     for (const cls of CLASS_ORDER) this.progress.levels[this.data.balance.union.beasts[cls]] = guardians;
-    const siege = scene === 'siege' || scene === 'siege_guarded' || scene === 'siege_weak';
-    this.progress.guardiansRest = siege && scene !== 'siege_guarded';
     // 노드를 덜 찍은 네 영웅은 결계를 뚫지 못한다
     if (scene === 'siege_weak') for (const n of this.data.nodes) this.progress.levels[n.id] = Math.max(1, Math.floor(n.maxLevel * .4));
     this.stats = this.partyStats();
@@ -975,7 +968,7 @@ export class Game {
         sky: { slope: Math.tan(.36), end } }, false);
       return;
     }
-    this.debugFire(scene === 'ending' || scene.startsWith('rebuff_') ? 0 : siege ? Math.PI : 324 * Math.PI / 180, 1);
+    this.debugFire(scene === 'ending' || scene.startsWith('rebuff_') ? 0 : scene === 'siege' || scene === 'siege_weak' ? Math.PI : 324 * Math.PI / 180, 1);
   }
 
   // 축복은 마당에서 끝나므로 비행 대신 지팡이와 구슬이 닿는 동료를 한 화면에 잡는다.
@@ -1242,8 +1235,6 @@ export class Game {
     hud.canBuy = hud.buyable > 0;
     hud.onTarget = !!this.tracked || !!this.trackedSpot;
     hud.relicsNew = relicsUnseen(this.progress, this.data);
-    hud.guardians = this.guardians.length && !this.progress.castleFallen ? !this.progress.guardiansRest : undefined;
-    hud.guardiansHint = this.restHint;
     hud.interact = this.atDoor ? 'House style' : undefined;
     if (this.flow.mode === 'yard' && this.castleLock({ ox: this.x, oy: this.y, bearing: this.viewBearing, pitch: 0, chargeRatio: this.charge }, this.stats, this.party.chargers)) {
       hud.teamName = 'Castle locked'; hud.onTarget = true;
@@ -2190,9 +2181,8 @@ export class Game {
   /** 노드·유물로 계산한 능력치에 지금 축복을 입힌다. */
   private partyStats(p: Progress = this.progress): PartyStats {
     const base = computeStats(p, this.data);
-    this.guardians = base.union.spirits ?? [];
     if (this.flow.mode === 'raid') return raidBlessing(base);
-    return this.frenzy.apply(this.blessings.apply(guardiansResting(p) ? restGuardians(base) : base));
+    return this.frenzy.apply(this.blessings.apply(base));
   }
 
   /** 네 영웅이 함께 겨눈 성이 있으면 곧장 그 성으로 맞춘 조준. 마왕성은 신수가 모두 깨어 있어야, 인간 성은 네 영웅이기만 하면 된다. */
@@ -2203,17 +2193,6 @@ export class Game {
     if (north) return { launch: north, gate: 1 };
     const south = p.castleFallen ? null : castleAim(launch, -humanCastleAt);
     return south && { launch: south, gate: -1 };
-  }
-
-  /** 신수를 집에서 쉬게 두거나 다시 데리고 나선다. 인간 성이 서 있는 동안 마당에서만 고른다. */
-  private toggleGuardians(): void {
-    const p = this.progress;
-    if (this.flow.mode !== 'yard' || this.title || this.worldMap.isOpen || !this.guardians.length || p.castleFallen) return;
-    p.guardiansRest = !p.guardiansRest;
-    this.restHint = false;
-    this.save();
-    this.refreshParty();
-    this.audio.play(p.guardiansRest ? 'leave' : 'join', .4);
   }
 
   /** 습격 알람은 마당에서 다른 창이 없을 때만 만진다. */
@@ -2447,8 +2426,10 @@ export class Game {
     if (!launch.sky) launch = this.atBee(launch, members.length > 1);
     const locked = launch.sky ? null : this.castleLock(launch, this.stats, members);
     launch = locked ? locked.launch : this.level(launch);
+    // 인간 성을 겨눈 한 발에는 신수가 따라나서지 않는다. 힘은 그대로다
+    const stats = locked?.gate === -1 ? restGuardians(this.stats) : this.stats;
     const taken = this.stowed.flatMap((x) => x.run.sim.result().landmarksKilled);
-    const sim = this.worldRun(launch, this.stats, members, [...p.landmarksDone, ...taken]);
+    const sim = this.worldRun(launch, stats, members, [...p.landmarksDone, ...taken]);
     const monsters = sim.monsters;
     sim.onMore = ms => this.view.extendRun(ms);
     const union = sim.union;
@@ -2468,10 +2449,10 @@ export class Game {
       this.party.assemble(union.members);
     }
     const full = launch.chargeRatio >= 1;
-    const open = full || union ? this.stats.union.spirits ?? [] : [];
+    const open = full || union ? stats.union.spirits ?? [] : [];
     // 4인은 얼굴로 파고드는 순간부터 네 갈래 컷까지 저마다의 색을 지킨다. 2·3인은 합쳐진 빛으로 이어진다
     const light = union && unionPalette(union.id), blaze = light && union.members.length > 3 ? ownPalette(parseInt(this.data.balance.spectacle.colors[this.party.main].slice(1), 16), light.ink) : light;
-    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, this.stats.union.spiritLevels, blaze || undefined)) {
+    if (this.spectacle.launch(launch.chargeRatio, union?.members, open, stats.union.spiritLevels, blaze || undefined)) {
       if (this.spectacle.ignition === null) this.sounds.startCut();
       else { this.audio.play('assemble', .5, .86); this.audio.play('ready', .3, .8); }
     }
@@ -2488,11 +2469,11 @@ export class Game {
       this.soloT = 0;
       this.strikeAt = this.launchAt = SOLO_STRIKE;
       this.stepper.prime();   // 내지르는 순간 바로 나간다
-      this.effects.solo.begin(this.stats.main, launch.ox, launch.oy, launch.bearing, this.effects.growthOf(this.stats.main), open.includes(this.stats.main) ? this.stats.union.spiritLevels : undefined);
+      this.effects.solo.begin(this.stats.main, launch.ox, launch.oy, launch.bearing, this.effects.growthOf(this.stats.main), open.includes(this.stats.main) ? stats.union.spiritLevels : undefined);
     }
     this.beat.start(squadRush ? Math.min(beat, STRIKE_AT + .13) : full && !union ? SOLO_HOLD : beat, union !== null);
     this.party.setCharge(union ? 1 : 0, union?.members);
-    this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined, this.stats.union.spiritLevels);
+    this.effects.setBeasts(open, full, !union && full ? this.stats.main : undefined, stats.union.spiritLevels);
     this.beastShot = -1;
     this.beastFlight.start(union && full ? union.members.filter((c) => open.includes(c)).length : 0, union?.members.length === 4);
     this.effects.setFlightSpeed(this.stats.flightSpeed);
@@ -2502,7 +2483,7 @@ export class Game {
     this.stowGate.reset();
     this.input.setTouchButtons({ fire: !this.spectacle.cutting && (this.stats.barrage ?? 0) > 0, shoot: false, tree: false });
     this.run = {
-      sim, launch, gate: locked?.gate ?? 0, stats: this.stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
+      sim, launch, gate: locked?.gate ?? 0, stats, realElapsed: 0, flown: 0, speed: 0, endCls: null, kills: 0, gold: 0, scale: 1, linger: 0,
       leadWx: launch.ox, leadWy: launch.oy, leadH: this.data.balance.shot.launchHeight, landmarks: [],
       wonders: monsters.filter((m) => m.key.startsWith(WONDER_PREFIX)),
     };
@@ -4481,16 +4462,14 @@ export class Game {
   /** 네 영웅이 인간 성의 결계에 부딪힌 장면. 광선이 없으면(합동기 모습을 못 만들었으면) 결과만 남긴다. */
   private beginSiege(r: RunState): void {
     const { ward } = r.sim.result(), shot = this.effects.lastShot('union'), { colors } = this.data.balance.spectacle;
-    if (ward?.hold === 'guardians') this.restHint = true;
     if (!shot) {
       if (!ward) this.world.setHumanCollapse(1);
       this.leaveResult();
       return;
     }
     this.clearForCut();
-    const spirits = r.stats.union.spirits ?? [];
     this.finale = new Siege(this.stage, this.world, -this.data.zones.humanCastleAt, this.audio, this.uiRoot, shot, {
-      hold: ward, guardians: CLASS_ORDER.flatMap((c, i) => spirits.includes(c) ? [i] : []), gold: r.gold,
+      hold: ward, gold: r.gold,
       colors: CLASS_ORDER.map(c => parseInt(colors[c].slice(1), 16)),
     }, this.opts.touch || this.usingTouch, this.options.shake);
   }
@@ -4695,7 +4674,6 @@ export class Game {
     this.world.setCastleCollapse(0);
     this.world.setHumanCollapse(0);
     this.world.veilDown = false;
-    this.restHint = false;
     this.enterYardField();
   }
 

@@ -54,7 +54,7 @@ export async function rehearse(stage: Stage, world: World, party: Party, data: G
     scope.defer(() => { if (!saved) lord.dispose(); });
     if (performance.now() >= deadline) return;
     scope.own(new CastleScene(stage, world, data.zones.demonLordAt, shot, 0));
-    for (const kind of ['break', 'weak', 'guardians'] as const) {
+    for (const kind of ['break', 'weak'] as const) {
       scope.own(new SiegeScene(stage, world, -data.zones.humanCastleAt, shot, 0, kind, [0, 1, 2, 3], 1, tones));
     }
     // 막히는 장면은 공격마다 결계에 남는 자국이 다르다. 날아가던 기술도 이 장면의 조명 아래에서 그려진다

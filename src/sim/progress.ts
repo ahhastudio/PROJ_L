@@ -11,7 +11,7 @@ export function newProgress(): Progress {
   return {
     version: 1, gold: 0, levels: {}, bestDistance: 0, runs: 0, raidsCleared: 0, raidPending: false, raidElapsed: 0,
     cleanup: { classes: [], remaining: 0 }, sealSeen: false, demonLordDefeated: false, castleFallen: false, foePending: null, wondersDone: [], landmarksDone: [],
-    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, guardiansRest: false, fog: '', raidLayouts: {}, raidSeen: false, alarmOff: false, raidRest: 0, regionsCleared: [],
+    main: 'sword', cooldowns: { sword: 0, archer: 0, mage: 0, priest: 0 }, unionSeen: false, autoFireOff: false, fog: '', raidLayouts: {}, raidSeen: false, alarmOff: false, raidRest: 0, regionsCleared: [],
   };
 }
 
@@ -110,8 +110,7 @@ export function applyRunResult(
   if (w.dragon === 'hit' && !p.wondersDone.includes('dragon')) {
     p.dragon = { t: p.dragon?.t ?? 0, hp: Math.max(.01, (p.dragon?.hp ?? 1) - (r.dragonLoss ?? 0)) };
   }
-  // 성이 무너지면 신수를 쉬게 둘 까닭도 없다
-  if (r.castle === 'fallen') { p.castleFallen = true; p.guardiansRest = false; }
+  if (r.castle === 'fallen') p.castleFallen = true;
   for (const id of r.landmarksKilled) if (!p.landmarksDone.includes(id)) p.landmarksDone.push(id);
   return { bestBonus, newBest, regions: clears.cleared, regionBonus };
 }

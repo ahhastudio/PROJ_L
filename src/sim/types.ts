@@ -435,8 +435,8 @@ export type RelicCue = {
   wx: number; wy: number; radius: number;
   tx?: number; ty?: number;
 };
-/** 인간 성의 결계가 버틴 까닭. team: 네 영웅이 함께가 아니다, guardians: 따라온 신수가 결계를 거들었다, weak: 힘이 모자란다. ratio: 뚫는 데 드는 힘에 견준 힘 */
-export interface WardHold { hold: 'team' | 'guardians' | 'weak'; ratio: number; }
+/** 인간 성의 결계가 버틴 까닭. team: 네 영웅이 함께가 아니다, weak: 힘이 모자란다. ratio: 뚫는 데 드는 힘에 견준 힘 */
+export interface WardHold { hold: 'team' | 'weak'; ratio: number; }
 export type SimEvent =
   | RelicCue
   | { type: 'sweep'; cls: 'sword' | 'archer' | 'mage'; wx: number; wy: number; targets: { wx: number; wy: number }[] }
@@ -518,8 +518,6 @@ export interface Progress {
   raidRest: number;
   /** 플레이어가 마당 자동 발사를 꺼 두었다(단추·F 키) */
   autoFireOff: boolean;
-  /** 신수를 집에서 쉬게 두었다(단추·G 키). 인간 성이 무너지기 전까지만 고를 수 있다. */
-  guardiansRest: boolean;
   /** 밝혀진 지도 칸(sim/fog.ts의 글자, 비면 처음 상태) */
   fog: string;
   /** 습격 배치: 영웅·물건마다 자리 번호(balance.raid.slots) */

@@ -161,10 +161,6 @@ export interface HudView {
   onTarget?: boolean;
   /** 아직 안 본 새 유물의 수. 유물이 하나도 없으면 undefined라 메뉴가 널리지 않는다. */
   relicsNew?: number;
-  /** 신수가 함께 나서는가(false면 집에서 쉰다). 고를 일이 없으면 undefined라 단추를 숨긴다. */
-  guardians?: boolean;
-  /** 신수를 쉬게 두어 볼 때다: 단추가 빛난다. */
-  guardiansHint?: boolean;
   /** 지금 상호작용할 수 있는 것의 이름(없으면 표시하지 않는다) */
   interact?: string;
   guardianCut?: number;
@@ -191,7 +187,7 @@ export interface HudConfig {
   sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
-  onCodex?: () => void; onGuardians?: () => void; onInteract?: () => void;              // 도감 단추를 눌렀다
+  onCodex?: () => void; onInteract?: () => void;              // 도감 단추를 눌렀다
   onAlarm?: () => void;              // 습격 알람을 껐다 켠다
   onSlash?: () => void;              // 고블린에게 검을 휘둘렀다
   onPull?: () => void;               // 검기가 맞았다(습격이 raidPull초 가까워진다)
@@ -271,7 +267,6 @@ export class Hud {
   private readonly hung = new Set<HTMLElement>();
   private lineSeen = false;
   private readonly pegNames: HTMLElement[] = [];
-  private readonly guardIcon: HTMLElement;
   private readonly prompt: HTMLElement;
   private readonly promptText: HTMLElement;
   private readonly runBox: HTMLElement;
@@ -363,8 +358,6 @@ export class Hud {
     this.codexIcon = peg(' hud-codexbtn hud-off', journalIcons.relics, 'Relics', 'Relic shelf', 'C');
     this.codexCount = el('span', 'q-count hud-off', this.codexIcon.firstElementChild as HTMLElement);
     this.codexIcon.addEventListener('click', () => cfg.onCodex?.());
-    this.guardIcon = peg(' hud-guardbtn hud-off', journalIcons.guardians, 'Guardians', 'Guardians', 'G');
-    this.guardIcon.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cfg.onGuardians?.(); });
     const goldLine = el('div', 'hud-gold', washing);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
@@ -474,13 +467,12 @@ export class Hud {
     this.frenzyText = el('small', '', this.frenzy);
     this.proc = el('div', 'hud-relic', right);
     this.proc.setAttribute('role', 'status');
-    for (const button of [this.treeIcon, this.codexIcon, this.guardIcon]) {
+    for (const button of [this.treeIcon, this.codexIcon]) {
       button.tabIndex = 0;
       button.addEventListener('keydown', event => {
         if (event.key !== 'Enter' || event.repeat) return;
         event.preventDefault();
         if (button === this.treeIcon) cfg.onTree?.();
-        else if (button === this.guardIcon) cfg.onGuardians?.();
         else button.click();
       });
     }
@@ -660,16 +652,11 @@ export class Hud {
     for (const b of this.pegNames) b.classList.toggle('long', b.textContent!.length > 7);
     if (yard && !v.raid) {
       this.hang(this.codexIcon, v.relicsNew !== undefined);
-      this.hang(this.guardIcon, v.guardians !== undefined);
       this.lineSeen = true;
     }
     setShown(this.codexIcon, yard && !v.raid && v.relicsNew !== undefined);
     this.codexIcon.classList.toggle('glow', !!v.relicsNew);
     count(this.codexCount, v.relicsNew ?? 0);
-    setShown(this.guardIcon, yard && !v.raid && v.guardians !== undefined);
-    this.guardIcon.classList.toggle('off', v.guardians === false);
-    this.guardIcon.classList.toggle('glow', v.guardiansHint === true);
-    this.guardIcon.setAttribute('aria-pressed', String(v.guardians === true));
     setShown(this.prompt, yard && !v.raid && v.interact !== undefined);
     if (v.interact) setText(this.promptText, tr(v.interact));
     this.runBox.classList.toggle('yard-tally', yard && !!v.run);

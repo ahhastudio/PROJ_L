@@ -30,13 +30,10 @@ export function spiritGrowth(p: Progress, data: GameData) {
   return { spirits, spiritLevels };
 }
 
-/** 신수를 쉬게 둔 동안의 능력치: 노드로 세진 힘은 그대로이고, 신수만 따라나서지 않는다. */
+/** 신수가 따라나서지 않는 한 발의 능력치(인간 성으로 쏠 때): 노드로 세진 힘은 그대로이고, 신수만 빠진다. */
 export function restGuardians(stats: PartyStats): PartyStats {
   return { ...stats, union: { ...stats.union, spirits: [], spiritLevels: {}, beasts: [] } };
 }
-
-/** 신수를 쉬게 두었는가. 인간 성이 무너진 뒤에는 늘 함께한다. */
-export const guardiansResting = (p: Pick<Progress, 'guardiansRest' | 'castleFallen'>): boolean => p.guardiansRest && !p.castleFallen;
 
 /** 최대 성장한 신수만 마왕성의 봉인을 풀 수 있다. */
 export function openBeasts(p: Progress, data: GameData): ClassId[] {

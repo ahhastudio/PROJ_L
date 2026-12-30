@@ -64,7 +64,6 @@ body {
 .still.hire { background-image: url(./title/art.webp); background-size: 183%; background-position: 48% 86%; }
 .still.guardian { background-image: url(./cinema/guardians.webp); }
 .still.siege { background-image: url(./cinema/siege.webp); }
-.still.siege_guarded { background-image: url(./cinema/siege-guarded.webp); }
 .still.siege_weak { background-image: url(./cinema/siege-weak.webp); }
 .still.rebuff_sword { background-image: url(./cinema/rebuff-sword.webp); }
 .still.rebuff_archer { background-image: url(./cinema/rebuff-archer.webp); }

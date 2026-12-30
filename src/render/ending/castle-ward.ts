@@ -384,9 +384,9 @@ function demonPose(t: number): WardPose {
   };
 }
 
-/** 인간 성. order: 박자마다 깃드는 신수의 번호(직업 순서), 신수가 없으면 0..3. ratio: 뚫는 데 드는 힘에 견준 힘 */
+/** 인간 성. order: 박자마다 깨지는 봉인의 번호(직업 순서). ratio: 뚫는 데 드는 힘에 견준 힘 */
 export function siegePose(kind: SiegeKind, order: readonly number[], t: number, ratio: number): WardPose {
-  const beats = order.length, joined = kind === 'guardians', broke = kind === 'break', at = broke ? SIEGE.shatter : repelAt(beats), whole = !broke || t < at;
+  const beats = order.length, broke = kind === 'break', at = broke ? SIEGE.shatter : repelAt(beats), whole = !broke || t < at;
   const times = BEATS.slice(0, beats), hush = broke ? ramp(t, BEATS[3] + .08, at - .05) : 0;
   const since = (i: number) => { const k = order.indexOf(i); return k < 0 ? -1 : t - BEATS[k]; };
   const live = whole && (broke || t < at + .2);
@@ -395,12 +395,12 @@ export function siegePose(kind: SiegeKind, order: readonly number[], t: number, 
     jolt: Math.max(kick(t, 0, .22), ...times.map(b => kick(t, b, .11)), broke ? 0 : 1.6 * kick(t, at, .3)),
     // 튕겨 내는 순간 물보라가 크게 터졌다가 스러진다
     force: live ? ramp(t, 0, .1) * (.7 + .08 * Math.sin(t * 31) + .3 * kick(t, 0, .22)) * (1 - .45 * hush) + (broke ? 0 : .7 * kick(t, at, .1)) : 0,
-    power: joined ? times.reduce((sum, b) => sum + .8 / beats * rush(t, b, b + .3), 0) + .2 * rush(t, at, at + .2) : broke ? 0 : .55 * kick(t, at, .5),
+    power: broke ? 0 : .55 * kick(t, at, .5),
     boil: broke ? 1 : 1 - rush(t, at + .04, at + .42),
-    dyed: joined ? [0, 1, 2, 3].map(since) : NO_DYE,
+    dyed: NO_DYE,
     seals: [0, 1, 2, 3].map(i => {
       const age = since(i), lead = age < -STRIKE_OUT || order.indexOf(i) < 0 ? 0 : ramp(age, -STRIKE_OUT, 0);
-      return { ...rise(t, i), lead: age < 0 ? lead : 1 - ramp(age, .1, .5) * .7, out: broke ? age : -1, lit: joined && age >= 0 ? rush(age, 0, .12) : 0, flash: order.indexOf(i) < 0 ? -1 : age };
+      return { ...rise(t, i), lead: age < 0 ? lead : 1 - ramp(age, .1, .5) * .7, out: broke ? age : -1, lit: 0, flash: order.indexOf(i) < 0 ? -1 : age };
     }),
   };
 }

@@ -209,7 +209,6 @@ function parse(raw: string, data: GameData): Progress {
     alarmOff: cleanBool(o.alarmOff),
     raidRest: num(o.raidRest, data.balance.raid.rest),
     autoFireOff: cleanBool(o.autoFireOff),
-    guardiansRest: cleanBool(o.guardiansRest) && !cleanBool(o.castleFallen),
     fog: cleanFog(o.fog),
     raidLayouts: cleanLayouts(o.raidLayouts),
     regionsCleared: Array.isArray(o.regionsCleared) ? regionsOf(data).map((r) => r.id).filter((id) => (o.regionsCleared as unknown[]).includes(id)) : [],
