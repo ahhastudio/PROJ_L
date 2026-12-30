@@ -13,22 +13,29 @@ import { attackPose } from './hero-pose';
 const OPEN = .75;
 // 4분할 여백과 카메라 회전각, 빛줄기 굵기, 좌우 반전 없이 무기가 안쪽을 향하는 칸(-1 왼쪽, 1 오른쪽)
 const LOOK: Record<ClassId, { padding: number; yaw: number; wide: number; side: 1 | -1 }> = {
-  sword: { padding: 1.71, yaw: -.18, wide: .044, side: -1 },
+  sword: { padding: 1.78, yaw: -.18, wide: .044, side: -1 },
   archer: { padding: 1.29, yaw: -1.34, wide: .028, side: -1 },
   mage: { padding: 1.02, yaw: .12, wide: .038, side: 1 },
   priest: { padding: 1.05, yaw: -.08, wide: .034, side: -1 },
 };
+// 베기가 끝나면 파편이 흩어질 때까지 손과 검, 카메라를 같은 시각에 고정한다.
+const SLASH_END = .095;
+export function panelTime(cls: ClassId, clock: number): number {
+  return cls === 'sword' ? Math.min(clock, FOUR_STRIKE.hit + SLASH_END) : clock;
+}
+
 // 3인 마무리의 발 디딤과 몸 회전은 유지하고, 왼쪽 위에서 오른쪽 아래까지 벤다.
 export function swordCut(attack: number | null, since: number) {
   const pose = attackPose('sword', attack ?? 0, 0);
-  const swing = THREE.MathUtils.smoothstep(since, -.20, .095);
-  const angle = THREE.MathUtils.degToRad(147 - 194 * swing);
+  const swing = THREE.MathUtils.smoothstep(since, -.20, SLASH_END);
+  const angle = THREE.MathUtils.degToRad(147 - 188 * swing);
   // 몸이 돌아도 칼끝은 같은 호를 그리도록 무대 기준 방향을 몸의 좌표로 변환한다.
   const local = new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.lean, pose.spin, 0, 'YXZ')).invert();
   const direction = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(local).toArray();
   const forward = THREE.MathUtils.smoothstep(since, -.20, -.09);
-  pose.armR = direction(-.79 + 1.32 * swing, .25 - .55 * swing, .27 + .52 * forward);
-  pose.wy = direction(Math.cos(angle), Math.sin(angle), -.38 + .61 * forward - .48 * THREE.MathUtils.smoothstep(since, -.075, .085));
+  const extend = THREE.MathUtils.smoothstep(since, -.015, SLASH_END);
+  pose.armR = direction(-.79 + 1.32 * swing + .24 * extend, .25 - .48 * swing, .27 + .52 * forward);
+  pose.wy = direction(Math.cos(angle), Math.sin(angle), -.38 + .61 * forward - .23 * extend);
   pose.wz = direction(0, 0, 1);
   return { ...pose, head: -.52 * pose.spin };
 }
@@ -54,6 +61,9 @@ uniform vec4 tip[4];
 uniform vec2 joint;
 // 1이면 그림을 좌우로 뒤집는다: 무기가 늘 가운데 쪽으로 나간다
 uniform vec4 mirror;
+// 칸마다 누구인가: 검 0, 활 1, 지팡이 2, 성직자 3
+uniform vec4 who_at;
+int kind(int i) { return int(who_at[i] + .5); }
 const vec3 INK = vec3(.055, .029, .104);
 const vec3 HOT = vec3(1., .996, .93);
 
@@ -79,8 +89,8 @@ float seam(vec2 p) {
 vec3 panel(int i, vec2 p) {
   vec2 mid = side(i) * unit() * .25, q = p - mid, aim = normalize(-tip[i].xy);
   float since = at - tip[i].z, hit = since < 0. ? 0. : exp(-since / .13), lit = smoothstep(-.02, .03, since);
-  // 공격하는 순간 칸이 확 다가왔다가 제자리로 돌아온다
-  q /= 1.02 + .055 * hit;
+  // 검은 팔을 뻗은 자리에 남긴다. 나머지 칸은 타격 때 가까워졌다 돌아온다.
+  q /= 1.02 + (kind(i) == 0 ? 0. : .055 * hit);
   vec3 c = mix(INK, dye[i], .3 + .42 * lit);
   // 공격이 나가는 쪽으로 흐르는 속도선
   vec2 along = vec2(dot(q, aim), dot(q, vec2(-aim.y, aim.x)));
@@ -138,11 +148,8 @@ vec4 streams(vec2 p) {
 
 // sin 해시는 상수로 접힐 때와 실행할 때 값이 달라 조각의 자리가 어긋난다. 정수로 섞는다
 float mixed(int n) { uint x = uint(n) * 747796405u + 2891336453u; x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u; x = (x >> 22u) ^ x; return float(x & 65535u) / 65536.; }
-// 칸마다 누구인가: 검 0, 활 1, 지팡이 2, 성직자 3
-uniform vec4 who_at;
 const int SHARDS = 14;
 const vec2 CUT = vec2(.906, -.423);
-int kind(int i) { return int(who_at[i] + .5); }
 // 칸 i의 n번째 조각의 씨앗(깨진 자리에서). 금의 모양이 여기서 정해진다
 vec2 site(int i, int n) {
   int who = kind(i); float k = mixed(n + 11 + 40 * who), j = mixed(n + 47 + 40 * who), id = float(n);
@@ -182,12 +189,13 @@ vec3 frame(vec3 c, vec2 p) {
 // 조각 하나가 어긋나고 기울어 보이는 만큼
 vec2 slipped(int i, int n, float since) {
   float fresh = exp(-max(0., since) / .07);
-  if (kind(i) == 0) return CUT * (n % 2 == 0 ? 1. : -1.) * (.03 + .03 * fresh);
+  // 칼과 손잡이가 금 양쪽에서 반대로 밀리지 않게 빛으로만 가른다.
+  if (kind(i) == 0) return vec2(0.);
   return (vec2(mixed(n + 205), mixed(n + 371)) - .5) * (.028 + .05 * fresh);
 }
 // 제 공격에 깨진 칸: 조각마다 그림이 어긋나고, 틈으로 뒤의 빛이 샌다
 vec3 broken(vec2 p) {
-  int i = slot_of(p); float since = at - tip[i].z - .095, hush = smoothstep(gathered - .1, gathered + .04, at), swell = smoothstep(gathered, burst_at, at);
+  int i = slot_of(p); float since = at - tip[i].z - ${SLASH_END}, hush = smoothstep(gathered - .1, gathered + .04, at), swell = smoothstep(gathered, burst_at, at);
   if (since > 0.) p += vec2(sin(at * 231.), cos(at * 193.)) * .012 * exp(-since / .07) * gain;
   vec2 w0 = wound(i), v = p - w0;
   if (since <= 0.) return frame(panel(i, p), p);
@@ -240,7 +248,9 @@ void main() {
         if (abs(v.x) > .7 || abs(v.y) > .7 || slot_of(q) != i || nearest(i, u) != n) continue;
         vec2 lim = unit() * .5 + .03; if (abs(q.x) > lim.x || abs(q.y) > lim.y) continue;
         float e = min(border(i, u, n), seam(q)), glint = .5 + .5 * sin(spin * 2. + k * 9. + dot(v, vec2(3., 5.)));
-        vec3 c = panel(i, q + slipped(i, n, 1.)) * (.55 + .6 * glint) + .3 * smoothstep(.85, 1., glint);
+        // 합쳐진 뒤 검 그림이 파편을 타고 거꾸로 돌아오지 않게 검 칸은 빛 조각으로 날린다.
+        vec3 shard = who == 0 ? mix(INK, dye[i], .36 + .5 * k) : panel(i, q + slipped(i, n, 1.));
+        vec3 c = shard * (.55 + .6 * glint) + .3 * smoothstep(.85, 1., glint);
         c = mix(c, mix(dye[i], HOT, .8), white);
         c = mix(c, HOT, 1. - smoothstep(.009, .011, e)); c = mix(c, INK, 1. - smoothstep(.0045, .0065, e));
         acc = vec4(c, 1.);
@@ -393,9 +403,10 @@ export class StrikeCut {
     this.cast.forEach((cls, i) => {
       const b = this.booths![cls], look = LOOK[cls], side = i % 2 ? 1 : -1, up = i < 2 ? 1 : -1, flip = look.side !== side;
       u.mirror.value.setComponent(i, flip ? 1 : 0);
-      const { attack, face, shot } = fourFinisher(cls, clock);
+      const poseTime = panelTime(cls, clock);
+      const { attack, face, shot } = fourFinisher(cls, poseTime);
       b.actor.setExpression?.(null);
-      b.actor.sampleMotion(clock, 1, 0, attack, cls === 'sword' ? swordCut(attack, since) : undefined);
+      b.actor.sampleMotion(poseTime, 1, 0, attack, cls === 'sword' ? swordCut(attack, poseTime - FOUR_STRIKE.hit) : undefined);
       b.actor.setExpression?.(face, clock + i * .031);
       b.actor.setWind?.(strikeGust(since), clock + CLASS_ORDER.indexOf(cls) * .37, new THREE.Color(this.colors[cls]).getHex());
       b.sun.position.set(side * 30, 45, 40);
@@ -405,7 +416,7 @@ export class StrikeCut {
       cam.updateProjectionMatrix();
       const lift = cls === 'priest' ? .55 * THREE.MathUtils.smoothstep(since, -.09, .09) : 0;
       const pan = cls === 'sword' ? THREE.MathUtils.smoothstep(since, -.12, .065) : 0;
-      this.v.set(-shot.lookRight + .32 * pan, shot.lookUp + lift + .13 * pan, shot.lookAhead);
+      this.v.set(-shot.lookRight + .38 * pan, shot.lookUp + lift + .05 * pan, shot.lookAhead);
       const turnWith = cls === 'priest' ? .92 * THREE.MathUtils.smoothstep(since, -.09, .10) : 0;
       const az = Math.atan2(-shot.right, shot.ahead) + look.yaw + turnWith;
       const portrait = cls === 'sword' ? THREE.MathUtils.clamp(.83 / aspect, 1, 1.85) : aspect < 1 ? 1.12 : 1;
