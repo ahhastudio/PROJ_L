@@ -11,6 +11,7 @@ astra/
 /docs/trailer/
 *.mp4
 !/docs/title/union/team-*.mp4
+!/public/cutscenes/four-*.mp4
 *.webm
 *.mov
 *.mkv

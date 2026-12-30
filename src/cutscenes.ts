@@ -1,3 +1,4 @@
+import { previewFilm } from './preview-film';
 import unions from './data/unions.json';
 import type { PreviewScene } from './game';
 import type { PreviewStyle } from './ui/union-ink';
@@ -49,10 +50,13 @@ const byId = (id: string) => document.getElementById(id)!;
 /** 신수 레벨: 1..5(주소에 없으면 5). */
 const GUARDIAN_MAX = 5;
 const query = new URLSearchParams(location.search);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let playback = query.get('play') === 'live' || (reduced && query.get('play') !== 'video') ? 'live' : 'video';
 let guardians = Math.min(GUARDIAN_MAX, Math.max(1, Math.round(Number(query.get('guardians')) || GUARDIAN_MAX)));
 let style: PreviewStyle = query.get('ink') === '0' || query.get('fx') === 'off' ? 'off' : 'action';
 function settings() {
   const url = new URLSearchParams();
+  if (playback === 'live' || reduced) url.set('play', playback);
   if (guardians < GUARDIAN_MAX) url.set('guardians', String(guardians));
   if (style !== 'action') url.set('fx', style);
   return url;
@@ -84,15 +88,18 @@ function library() {
   for (const s of skies) poster(s.id, s.name, s.id, 'skies');
   const level = byId('guardian-level') as HTMLSelectElement, links: (() => void)[] = [];
   const ink = byId('attack-style') as HTMLSelectElement;
+  const format = byId('playback') as HTMLSelectElement;
+  format.value = playback;
   ink.value = style;
   level.value = String(guardians);
   for (const s of comparison) links.push(() => byId(s.id).setAttribute('href', link(s.id)));
   const refresh = () => {
     guardians = Number(level.value);
     style = ink.value as PreviewStyle;
+    playback = format.value;
     for (const f of links) f();
   };
-  level.onchange = ink.onchange = refresh;
+  level.onchange = ink.onchange = format.onchange = refresh;
   window.addEventListener('pageshow', refresh);
   for (const size of [1, 2, 3, 4]) {
     const choices = attacks.filter(a => a.cast.length === size);
@@ -154,6 +161,17 @@ async function theater(index: number, lead: string | null) {
       const { playOpening } = await import('./comic-preview');
       playOpening(ui, finish);
     } else {
+      if ('compare' in scene && playback === 'video') {
+        try {
+          await previewFilm(scene.id, title, () => finish());
+          return;
+        } catch (error) {
+          console.warn('영상 대신 실시간 3D로 재생합니다.', error);
+          document.querySelector('#theater video')?.remove();
+          byId('again').onclick = null;
+          byId('status').textContent = '실시간 3D 불러오는 중';
+        }
+      }
       const { playBattle } = await import('./battle-preview');
       const kind = 'cast' in scene || 'compare' in scene ? 'attack' : scene.id as PreviewScene;
       const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : kind === 'sky_solo' ? CLASS_ORDER.slice(0, 1) : solo(kind) ?? CLASS_ORDER;

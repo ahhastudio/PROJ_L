@@ -40,7 +40,9 @@ export function bearingOfDir(x: number, z: number): number {
   return b < 0 ? b + Math.PI * 2 : b;
 }
 
-const SHOT = typeof location !== 'undefined' && /[?&](shot|scene)=/.test(location.search);
+const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+const SHOT = params.has('shot');
+const LIVE_CUT = params.has('scene') && !SHOT;
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -125,7 +127,9 @@ export class Stage {
   resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const h = Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
+    // 큰 화면에서도 실시간 컷씬의 첫 프레임부터 약 117만 화소 안에서 시작한다.
+    const budget = LIVE_CUT ? Math.sqrt(1440 * 810 / (w * h)) : MAX_DPR;
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr, budget);
     if (w === this.w && h === this.h && dpr === this.dpr) return;
     this.w = w; this.h = h; this.dpr = dpr;
     this.renderer.setPixelRatio(dpr);
@@ -136,14 +140,16 @@ export class Stage {
 
   /** 화면이 느린 채 이어지면 해상도를 한 단계씩 낮춘다(스크린샷 도구에서는 늘 그대로). */
   private adapt(): void {
-    const now = performance.now(), dt = (now - this.lastRender) / 1000;
+    const now = performance.now(), elapsed = (now - this.lastRender) / 1000;
     this.lastRender = now;
     // 다른 창에 다녀왔거나 한 번 튄 프레임은 세지 않는다
-    if (SHOT || !(dt < 0.25)) return;
+    if (SHOT || elapsed >= (LIVE_CUT ? 1 : .25)) return;
+    const dt = LIVE_CUT ? Math.min(.1, elapsed) : elapsed;
     this.avgFrame += (dt - this.avgFrame) * 0.05;
     this.slowFor = this.avgFrame > SLOW_FRAME ? this.slowFor + dt : 0;
-    if (this.slowFor < SLOW_SECONDS || this.dpr <= MIN_DPR) return;
-    this.maxDpr = Math.max(MIN_DPR, this.dpr * DPR_STEP);
+    const floor = LIVE_CUT ? Math.min(1, Math.sqrt(960 * 540 / (this.w * this.h))) : MIN_DPR;
+    if (this.slowFor < (LIVE_CUT ? .5 : SLOW_SECONDS) || this.dpr <= floor) return;
+    this.maxDpr = Math.max(floor, this.dpr * DPR_STEP);
     this.slowFor = 0;
     this.avgFrame = 1 / 60;
   }

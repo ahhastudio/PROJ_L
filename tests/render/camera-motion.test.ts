@@ -88,7 +88,7 @@ describe('마당과 추적 카메라', () => {
       rig.followArc = spiralArc(t);
       rig.follow(0, y, 0, 1 / 60, 6, 900, true);
       rig.update(1 / 60);
-      if (t < .6) { turn.copy(camera.quaternion); continue; }
+      if (t < .4) { turn.copy(camera.quaternion); continue; }
       camera.updateMatrixWorld();
       beam.set(0, 6, rig.focusY - y);
       expect(camera.position.z).toBeGreaterThan(beam.z);
@@ -97,9 +97,14 @@ describe('마당과 추적 카메라', () => {
       turn.copy(camera.quaternion);
       beam.project(camera);
       expect(Math.max(Math.abs(beam.x), Math.abs(beam.y))).toBeLessThan(.4);
-      if (i === 45) expect(camera.position.x).toBeGreaterThan(10);
-      if (i === 103) expect(camera.position.y).toBeGreaterThan(16);
-      if (i === 162) expect(camera.position.x).toBeLessThan(-10);
+      if (i === 25) expect(camera.position.x).toBeLessThan(-10);
+      if (i === 59) expect(camera.position.y).toBeGreaterThan(16);
+      if (i === 90) expect(camera.position.x).toBeGreaterThan(10);
+      if (t >= 2.05) {
+        const back = camera.position.z - (rig.focusY - y);
+        expect(camera.position.x / back).toBeCloseTo(.3);
+        expect(back).toBeLessThan(aspect < 1 ? 25 : 20);
+      }
     }
   });
 

@@ -38,19 +38,18 @@ export function chaseSpeed(flight: number): number {
   return 1 + .62 * smooth(flight, .15, .75) - .48 * smooth(flight, 1.1, 2.6);
 }
 
-/** 오른쪽에서 광선 위를 넘어 왼쪽 지면으로 내려간다. 꼬리가 렌즈를 가리지 않도록
- * 진행축과의 거리를 유지한 채 위쪽 반원만 돌고, 마지막 돌진에서 빔 옆으로 붙는다. */
+/** 컷인이 열리면 왼쪽에서 광선 위를 넘는다. 후반에는 원래의 낮은 후방 시점으로 붙는다. */
 export function spiralArc(flight: number): FollowArc {
-  const enter = smooth(flight, .12, .65);
-  const turn = Math.PI * smooth(flight, .78, 2.66);
-  const dive = smooth(flight, 2.65, 3.65);
-  const angle = MathUtils.degToRad(39 - 18 * dive);
+  const turn = Math.PI * smooth(flight, .38, 1.58);
+  const settle = smooth(flight, 1.34, 2.02);
+  const angle = MathUtils.degToRad(35);
   return {
-    weight: enter,
+    weight: 1 - settle,
+    distance: 1 - .16 * settle,
     back: Math.cos(angle),
-    side: Math.sin(angle) * Math.cos(turn),
+    side: -Math.sin(angle) * Math.cos(turn),
     rise: Math.sin(angle) * Math.sin(turn),
-    roll: MathUtils.degToRad(13 * Math.cos(turn) * (1 - dive)),
+    roll: MathUtils.degToRad(-11 * Math.cos(turn)),
     kick: 7 * smooth(flight, .16, .51) * (1 - smooth(flight, .51, 1.65)),
   };
 }
