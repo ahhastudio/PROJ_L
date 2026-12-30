@@ -3,18 +3,19 @@
 // 아니면 비행이 그 뒤에서 드러난다. 다 그린 화면 맨 위에 덮는다. 때는 FOUR_STRIKE(spectacle.ts)가 정한다.
 import * as THREE from 'three';
 import { FOUR_STRIKE } from '../spectacle';
+import { fourFinisher } from '../union-cinema';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { WEAPON_TIP, createMotionActor } from './assets';
 import { strikeGust } from './hero-wind';
 
 /** 칸이 열리기 시작해 다 날아갈 때까지(초) */
-const OPEN = .75, STRIKE_AT = .17, DEG17 = 17 * Math.PI / 180;
-/** 직업마다: 내지른 뒤 붙드는 때(초), 담는 높이와 가운데 높이(m), 빛줄기의 굵기, 무기가 얼굴을 가리지 않고 가운데로 뻗는 쪽(-1 왼쪽 칸, 1 오른쪽 칸. 반대쪽 칸에 앉으면 그림을 뒤집는다) */
-const LOOK: Record<ClassId, { held: number; span: number; height: number; wide: number; side: 1 | -1 }> = {
-  sword: { held: .09, span: 1.75, height: 1.02, wide: .044, side: 1 },
-  archer: { held: .06, span: 1.75, height: 1.02, wide: .028, side: 1 },
-  mage: { held: .1, span: 1.85, height: 1.05, wide: .038, side: -1 },
-  priest: { held: .1, span: 1.75, height: 1.05, wide: .034, side: -1 },
+const OPEN = .75;
+// 4분할 여백과 카메라 회전각, 빛줄기 굵기, 좌우 반전 없이 무기가 안쪽을 향하는 칸(-1 왼쪽, 1 오른쪽)
+const LOOK: Record<ClassId, { padding: number; yaw: number; wide: number; side: 1 | -1 }> = {
+  sword: { padding: 1.38, yaw: -.48, wide: .044, side: 1 },
+  archer: { padding: 1.29, yaw: -1.34, wide: .028, side: -1 },
+  mage: { padding: 1.02, yaw: .12, wide: .038, side: 1 },
+  priest: { padding: 1.05, yaw: -.08, wide: .034, side: -1 },
 };
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const FRAG = /* glsl */ `
@@ -63,7 +64,7 @@ vec3 panel(int i, vec2 p) {
   vec2 mid = side(i) * unit() * .25, q = p - mid, aim = normalize(-tip[i].xy);
   float since = at - tip[i].z, hit = since < 0. ? 0. : exp(-since / .13), lit = smoothstep(-.02, .03, since);
   // 공격하는 순간 칸이 확 다가왔다가 제자리로 돌아온다
-  q /= 1.02 + .16 * hit + .05 * max(0., since);
+  q /= 1.02 + .055 * hit;
   vec3 c = mix(INK, dye[i], .3 + .42 * lit);
   // 공격이 나가는 쪽으로 흐르는 속도선
   vec2 along = vec2(dot(q, aim), dot(q, vec2(-aim.y, aim.x)));
@@ -84,7 +85,7 @@ vec3 panel(int i, vec2 p) {
   f = mix(f, f * f * (3. - 2. * f), .3) * mix(vec3(.62, .55, .78), vec3(1.06), lit);
   f += dye[i] * lit * .34 * exp(-d * 3.2);
   c = mix(c, f, b.a);
-  c = mix(c, HOT, .8 * gain * (since < 0. ? 0. : exp(-since / .035)));
+  c = mix(c, HOT, .38 * gain * (since < 0. ? 0. : exp(-since / .035)));
   return c;
 }
 
@@ -170,7 +171,7 @@ vec2 slipped(int i, int n, float since) {
 }
 // 제 공격에 깨진 칸: 조각마다 그림이 어긋나고, 틈으로 뒤의 빛이 샌다
 vec3 broken(vec2 p) {
-  int i = slot_of(p); float since = at - tip[i].z - .02, hush = smoothstep(gathered - .1, gathered + .04, at), swell = smoothstep(gathered, burst_at, at);
+  int i = slot_of(p); float since = at - tip[i].z - .095, hush = smoothstep(gathered - .1, gathered + .04, at), swell = smoothstep(gathered, burst_at, at);
   if (since > 0.) p += vec2(sin(at * 231.), cos(at * 193.)) * .012 * exp(-since / .07) * gain;
   vec2 w0 = wound(i), v = p - w0;
   if (since <= 0.) return frame(panel(i, p), p);
@@ -374,26 +375,32 @@ export class StrikeCut {
     const aspect = this.size.x / Math.max(1, this.size.y), ux = Math.max(aspect, 1), uy = Math.max(1, 1 / aspect), tall = Math.max(.62 * uy, .344 * ux);
     const u = this.quad.material.uniforms, since = Math.min(this.t, FOUR_STRIKE.burst) - FOUR_STRIKE.hit, clock = Math.max(0, this.t);
     this.cast.forEach((cls, i) => {
-      const b = this.booths![cls], look = LOOK[cls], side = i % 2 ? 1 : -1, up = i < 2 ? 1 : -1, way = look.side, flip = way !== side, turn = i % 2 ? 1 : -1;
+      const b = this.booths![cls], look = LOOK[cls], side = i % 2 ? 1 : -1, up = i < 2 ? 1 : -1, flip = look.side !== side;
       u.mirror.value.setComponent(i, flip ? 1 : 0);
-      // 내지른 자세에서 붙들고 아주 천천히 더 나아간다
-      const at = since < 0 ? STRIKE_AT + Math.max(-STRIKE_AT, since) : STRIKE_AT + Math.min(since, look.held) + .012 * Math.max(0, since - look.held);
+      const { attack, face, shot } = fourFinisher(cls, clock);
       b.actor.setExpression?.(null);
-      b.actor.sampleMotion(clock, 1, 0, Math.max(0, at));
-      b.actor.setExpression?.('roar', clock + i * .031);
+      b.actor.sampleMotion(clock, 1, 0, attack);
+      b.actor.setExpression?.(face, clock + i * .031);
       b.actor.setWind?.(strikeGust(since), clock + CLASS_ORDER.indexOf(cls) * .37, new THREE.Color(this.colors[cls]).getHex());
-      b.sun.position.set(turn * 30, 45, 40);
-      // 몸은 +z를 본다. 옆으로 비켜선 카메라에서 공격이 화면 가운데 쪽으로 뻗는다
-      const cam = this.cam, dist = look.span / 2 / Math.tan(DEG17), a = .82;
-      this.v.set(0, look.height, .35);
-      cam.position.set(way * Math.sin(a), -.05 * up, Math.cos(a)).multiplyScalar(dist).add(this.v);
-      cam.up.set(0, 1, 0);
+      b.sun.position.set(side * 30, 45, 40);
+      // 칸의 배우가 +Z를 향하므로 3인 카메라의 오른쪽은 -X다.
+      const cam = this.cam;
+      cam.fov = shot.fov;
+      cam.updateProjectionMatrix();
+      const lift = cls === 'priest' ? .55 * THREE.MathUtils.smoothstep(since, -.09, .09) : 0;
+      this.v.set(-shot.lookRight, shot.lookUp + lift, shot.lookAhead);
+      // 검을 휘두르거나 성물을 들며 도는 동안 얼굴을 따라간다.
+      const turnWith = cls === 'sword' ? .92 * THREE.MathUtils.smoothstep(since, -.10, .024)
+        : cls === 'priest' ? .92 * THREE.MathUtils.smoothstep(since, -.09, .10) : 0;
+      const az = Math.atan2(-shot.right, shot.ahead) + look.yaw + turnWith;
+      const dist = Math.hypot(shot.right, shot.ahead) * look.padding * (aspect < 1 ? 1.12 : 1);
+      cam.position.set(Math.sin(az) * dist, shot.up + lift, Math.cos(az) * dist);
       cam.lookAt(this.v);
-      cam.rotateZ(-way * up * .16);
+      cam.rotateZ(shot.roll);
       cam.updateMatrixWorld();
       if (b.tip) b.tip.getWorldPosition(this.v); else this.v.set(0, 1.1, .7);
       this.v.applyMatrix4(cam.matrixWorldInverse);
-      const k = 1 / Math.max(.2, -this.v.z) / (2 * Math.tan(DEG17)), sx = this.v.x * k, sy = this.v.y * k;      // 그림 높이 = 1
+      const k = cam.projectionMatrix.elements[5] / (2 * Math.max(.2, -this.v.z)), sx = this.v.x * k, sy = this.v.y * k;      // 그림 높이 = 1
       // 휘두른 무기 끝이 칸을 벗어나도 줄기는 제 칸 안, 가운데에서 조금 떨어진 곳에서 나온다
       const x = side * (side * ux * .25 + (flip ? -sx : sx) * tall), y = up * (up * uy * .25 + sy * tall);
       const clamp = THREE.MathUtils.clamp;

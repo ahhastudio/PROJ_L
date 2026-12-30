@@ -1,11 +1,11 @@
 import { cutExpression } from '../../src/render/battle-face';
 import { STRIKE_AT } from '../../src/render/hero-pose';
 import { describe, expect, it } from 'vitest';
-import { BREAK_OPEN, CutIn, DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, breaking, cutActProgress, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
+import { BREAK_OPEN, CutIn, DUO_THRUST, FOUR_STRIKE, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, breaking, cutActProgress, cutActTime, cutHug, cutInSeconds } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
 import {
   BLAST_FREEZE, BLAST_SECONDS, COVER_SECONDS, FUSE_SECONDS, IGNITE_BURST, RELEASE_AFTER, RELEASE_LEAD, SWING_SECONDS,
-  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, poseStep, flightDusk, igniteShock, ignitionShot, landAt, leapIn, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, tearSeconds, visualBlast,
+  BEAM_AT, BEAM_SECONDS, assaultOf, coverSeconds, cutPunch, finishAfter, finishPose, fourFinisher, poseStep, flightDusk, igniteShock, ignitionShot, landAt, leapIn, impactRate, impactShot, lensTravel, releaseFace, releaseShot, tearAt, tearSeconds, visualBlast,
   type Assault, type CutPunch, type Shot,
 } from '../../src/union-cinema';
 import { SQUAD_FIRE, SQUAD_RATE, TEAM_RATE, beastSeconds } from '../../src/beast-phase';
@@ -364,5 +364,21 @@ describe('얼굴 컷인의 박자', () => {
       // 떨림의 최대 폭(uv .011 × shake)이 당겨서 생긴 여백 안에 든다
       if (out.shake > .05) expect((out.zoom - 1) / out.zoom / 2).toBeGreaterThan(.0085 * out.shake);
     }
+  });
+});
+
+describe('4인 동시 공격', () => {
+  it.each(['sword', 'archer', 'mage', 'priest'] as const)('%s의 3인 마무리와 같은 자세와 표정을 같은 타격 박자에 쓴다', cls => {
+    const kind = assaultOf(cls, 3);
+    if (kind === 'beam') throw new Error('3인 마무리 없음');
+    const strike = TRIO_FINISH[kind].strike;
+    expect(fourFinisher(cls, 0).attack).toBeNull();
+    for (const offset of [-.16, -.06, 0, .035, .14, .32]) {
+      const frame = fourFinisher(cls, FOUR_STRIKE.hit + offset);
+      expect(frame.attack).toBeCloseTo(finishPose(kind, strike + offset));
+      expect(frame.face).toBe(releaseFace(strike + offset, strike));
+    }
+    expect(fourFinisher(cls, FOUR_STRIKE.hit).attack).toBeCloseTo(STRIKE_AT);
+    expect(fourFinisher(cls, FOUR_STRIKE.burst).attack).toBeCloseTo(finishPose(kind, strike + finishAfter(kind)));
   });
 });
