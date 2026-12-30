@@ -39,7 +39,12 @@ const skies = [
   { id: 'sky_four', name: '하늘로 쏘기 — 4인 합동기' },
   { id: 'sky_solo', name: '하늘로 쏘기 — 검사 혼자' },
 ] as const;
-const scenes = [...stories, ...attacks, ...sieges, ...rebuffs.map(({ id, name }) => ({ id, name })), ...dragons, ...landmarks.map(({ id, name }) => ({ id, name })), ...skies, { id: 'ending', name: '마왕의 최후' } as const];
+const comparison = [
+  { id: 'four_base', name: '4인 합동기 · 기존 연출', compare: 'four_chase' },
+  { id: 'four_chase', name: '4인 합동기 · 나선 추적', compare: 'four_base' },
+] as const;
+const playlist = [...stories, ...attacks, ...sieges, ...rebuffs.map(({ id, name }) => ({ id, name })), ...dragons, ...landmarks.map(({ id, name }) => ({ id, name })), ...skies, { id: 'ending', name: '마왕의 최후' } as const];
+const scenes = [...playlist, ...comparison];
 const byId = (id: string) => document.getElementById(id)!;
 /** 신수 레벨: 1..5(주소에 없으면 5). */
 const GUARDIAN_MAX = 5;
@@ -81,6 +86,7 @@ function library() {
   const ink = byId('attack-style') as HTMLSelectElement;
   ink.value = style;
   level.value = String(guardians);
+  for (const s of comparison) links.push(() => byId(s.id).setAttribute('href', link(s.id)));
   const refresh = () => {
     guardians = Number(level.value);
     style = ink.value as PreviewStyle;
@@ -115,13 +121,14 @@ function library() {
     sync();
     box.append(select);
   }
+  refresh();
 }
 
 async function theater(index: number, lead: string | null) {
   const scene = scenes[index];
   const front = 'cast' in scene ? scene.cast.find(c => c === lead) : undefined;
   const curtain = byId('curtain'), controls = curtain.querySelector('nav')!;
-  const next = scenes[(index + 1) % scenes.length];
+  const next = 'compare' in scene ? comparison.find(s => s.id === scene.compare)! : playlist[(index + 1) % playlist.length];
   const title = 'cast' in scene ? (scene.cast.length === 1 ? '풀차징' : scene.cast.length + '인 합동기') + ' · ' + scene.name + (front && scene.cast.length === 3 ? ' — ' + names[front] + ' 마무리' : '') : scene.name;
   byId('library').remove();
   byId('theater').hidden = false;
@@ -148,9 +155,12 @@ async function theater(index: number, lead: string | null) {
       playOpening(ui, finish);
     } else {
       const { playBattle } = await import('./battle-preview');
-      const kind = 'cast' in scene ? 'attack' : scene.id as PreviewScene;
+      const kind = 'cast' in scene || 'compare' in scene ? 'attack' : scene.id as PreviewScene;
       const cast = 'cast' in scene ? (front ? [front, ...scene.cast.filter(c => c !== front)] : scene.cast) : kind === 'hire' ? CLASS_ORDER.slice(1) : kind === 'sky_solo' ? CLASS_ORDER.slice(0, 1) : solo(kind) ?? CLASS_ORDER;
-      await playBattle(kind, [...cast], byId('game') as HTMLCanvasElement, ui, finish, guardians, style);
+      // 두 시안의 발사 방향과 출연진을 맞춘다. 신수와 코믹 효과는 일반 합동기에서만 선택한다.
+      const compare = 'compare' in scene;
+      await playBattle(kind, [...cast], byId('game') as HTMLCanvasElement, ui, finish,
+        compare ? 0 : guardians, compare ? 'off' : style, scene.id === 'four_chase');
     }
     curtain.hidden = true;
   } catch (error) {

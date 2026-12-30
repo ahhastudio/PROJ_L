@@ -7,6 +7,7 @@ import { setLanguage, tr } from './i18n';
 // 프레임 처리기 약속: input.poll(dt)는 렌더 프레임마다 한 번, 한 번짜리 입력(발사·취소·트리)은 고정 단계 루프 밖에서 처리,
 // 실제 dt는 프레임당 0.25초까지, 판은 1/simHz 고정 단계(× 배속)로 진행하고 단계 수에 상한을 둔다.
 // 집 정리 시간은 실제 시간으로 흐르고(트리 동안 멈춤) 남은 초가 바뀔 때마다 저장한다.
+import type { ChasePreview } from './chase-preview';
 import { GameAudio } from './audio/mixer';
 import { calls, position, SoundDirector } from './audio/director';
 import {
@@ -162,6 +163,7 @@ export interface GameOptions {
   /** 임시 세이브에서 전 스킬과 합동기를 자유롭게 시험한다. */
   fullTest?: boolean;
   /** 컷씬 모아보기의 공격 시안에만 사용한다. */
+  chase?: ChasePreview;
   teamInk?: {
     frame(view: SpectacleView, beat: LaunchBeat, strike: number, seconds: number): void;
     joined?(seconds: number): void;
@@ -1066,7 +1068,8 @@ export class Game {
   // ---------- 프레임 ----------
 
   private readonly frame = (now: number): void => {
-    if (this.previewEnd && this.blessingPreview === undefined && !this.unlocks?.playing && (this.finale ? this.finale.done :
+    if (this.previewEnd && this.blessingPreview === undefined && !this.unlocks?.playing && (
+      this.opts.chase?.done ? true : this.finale ? this.finale.done :
       this.previewMarch ? this.rig.royalTime >= 7.2 :
       !this.progress.dragon && (this.flow.mode === 'yard' || this.flow.mode === 'result'))) {
       this.audio.setVolume(0);
@@ -1082,9 +1085,20 @@ export class Game {
     }
     // 다음 프레임을 먼저 예약한다: 한 프레임에서 오류가 나도(페이지 오류로 드러난다) 게임이 그 자리에 얼어붙지 않는다
     requestAnimationFrame(this.frame);
-    const dt = this.debugDt ?? (this.last < 0 ? 1 / 60 : Math.min(MAX_FRAME_DT, Math.max(0, (now - this.last) / 1000)));
+    let dt = this.debugDt ?? (this.last < 0 ? 1 / 60 : Math.min(MAX_FRAME_DT, Math.max(0, (now - this.last) / 1000)));
     this.last = now;
     this.maxFrameDt = Math.max(this.maxFrameDt, dt);
+    const chase = this.opts.chase;
+    if (chase) {
+      const quiet = chase.quiet;
+      dt = chase.advance(dt, this.spectacle.cutIn.strikeAge, this.cinema.since);
+      if (quiet !== chase.quiet) {
+        const { volume, music, ambience, uiVolume } = this.options;
+        const gain = chase.quiet ? .05 : 1;
+        this.audio.setVolume(volume * gain, music * gain, ambience * gain, uiVolume);
+      }
+      if (!dt) return;
+    }
     // 고른 장면이 기다리면 지금 장면을 빨리 넘긴다
     if (this.catShow) for (let n = this.catShow.next ? 5 : 1; n > 0; n--) this.tick(dt * (this.catShow.next ? 1 : this.catShow.pace));
     else this.tick(dt);
@@ -1352,6 +1366,7 @@ export class Game {
     }
     this.input.touchButton('tree')?.classList.toggle('glow', hud.canBuy);
     this.rig.update(real);
+    if (this.opts.chase && this.run) this.opts.chase.frame(this.stage.camera, this.run.flown, this.cinema.since);
     if (this.opts.teamInk && this.run) {
       this.opts.teamInk.frame(this.spectacle, this.beat, this.strikeAt, this.run.realElapsed);
     }
@@ -2743,6 +2758,7 @@ export class Game {
     const base = Math.min(r.scale * r.stats.flightSpeed, launchSpeedCap(r.flown, hold));
     // 충돌 간격은 그대로 두고 화면 한 프레임에 진행할 고정 틱 수만 조정한다.
     r.scale = (rush ? launchRush(solo, r.flown, base) : base) / r.stats.flightSpeed;
+    if (this.opts.chase && !sim.finished) r.scale *= this.opts.chase.speed(r.flown);
     // 신수 정면에서 빛으로 전환되는 동안 카메라가 따라갈 속도로 제한한다.
     if (beast?.beasts.length === 4 && !this.beat.holdsYard && !sim.finished) {
       const launch = Math.min(r.scale, 84 / r.stats.flightSpeed);
