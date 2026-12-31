@@ -28,6 +28,25 @@ describe('4인 컷인 카메라', () => {
     expect(strikeFocus(grip - .08, true).focus).toBe(false);
   });
 
+  it('눈에서 손까지 0.14초 동안 가속하고 손에서 멈춘다', () => {
+    const pan = (dt: number) => strikeFocus(grip + dt, false).pan;
+    expect(pan(-.07)).toBe(0);
+    expect(pan(0)).toBeCloseTo(.5);
+    expect(pan(.07)).toBe(1);
+    expect(pan(-.05)).toBeLessThan(.1);
+    expect(pan(.05)).toBeGreaterThan(.9);
+    expect(strikeFocus(0, true).pan).toBe(1);
+    for (const hz of [30, 60, 120]) {
+      let prev = 0;
+      for (let n = 0; n < hz * pull; n++) {
+        const current = strikeFocus(n / hz, false).pan;
+        expect(current).toBeGreaterThanOrEqual(prev);
+        expect(current - prev).toBeLessThan(11 / hz);
+        prev = current;
+      }
+    }
+  });
+
   it.each(['sword', 'archer'] as const)('%s 준비 동작을 되감지 않고 3인 마무리로 잇는다', cls => {
     const c = clip(cls, 'full');
     let prev = 0;

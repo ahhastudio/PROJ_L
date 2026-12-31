@@ -7,7 +7,7 @@ import { fourFinisher } from '../union-cinema';
 import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET, WEAPON_TIP, createMotionActor } from './assets';
 import { strikeGust } from './hero-wind';
-import { attackPose, STRIKE_AT } from './hero-pose';
+import { STRIKE_AT } from './hero-pose';
 import { PART, WEAPON_CORE } from './hero-weapons';
 import { clip, type Clip } from '../motion/clip';
 import { releaseSeconds } from '../motion/field';
@@ -43,6 +43,7 @@ export function strikeFocus(clock: number, calm: boolean) {
   const { gaze, grip, tight, pull, hit } = FOUR_STRIKE;
   return {
     push: THREE.MathUtils.smoothstep(clock, 0, gaze),
+    pan: calm ? 1 : THREE.MathUtils.smoothstep(clock, grip - .07, grip + .07),
     eyes: !calm && clock < grip,
     focus: !calm && clock >= gaze && clock < grip,
     tighten: THREE.MathUtils.smoothstep(clock, grip, tight),
@@ -70,7 +71,8 @@ uniform sampler2D slot2;
 uniform sampler2D slot3;
 uniform vec2 res;
 uniform float at;
-uniform bool eyes;
+uniform float pan;
+uniform vec2 motion[4];
 // 터진 뒤 흐른 초와, 칸이 열리기 시작한 뒤 흐른 초(아직이면 음수)
 uniform float burst_age;
 uniform float open_age;
@@ -250,36 +252,43 @@ vec3 broken(vec2 p) {
   return c * (1. - hit.a) + hit.rgb;
 }
 
-// 눈매는 가로로 긴 칸에 담는다. 세로 화면은 네 줄을 위에서 아래로 읽는다.
-vec3 eyePanels(vec2 p) {
+// 눈부터 손까지 한 카메라로 찍는다. 세로 화면은 이동 중 네 줄의 경계를 회전해 2×2로 편다.
+vec3 panPanels(vec2 p) {
   vec2 u = unit();
   bool stack = u.y > u.x;
-  float row = (p.y + .038 * p.x) * 4. / u.y;
-  int i = stack ? int(clamp(floor(2. - row), 0., 3.)) : slot_of(p);
-  vec2 center = stack ? vec2(0., (1.5 - float(i)) * u.y * .25) : side(i) * u * .25;
+  float layoutMix = smoothstep(.12, .88, pan);
+  float across = dot(p, vec2(cos(joint.x), sin(joint.x)));
+  float level = dot(p, vec2(-sin(joint.y), cos(joint.y)));
+  if (stack) {
+    float row = p.y + .038 * p.x;
+    level = mix(row, level, layoutMix);
+    across = mix((level > 0. ? .25 : -.25) * u.y - row, across, layoutMix);
+  }
+  int i = (across > 0. ? 1 : 0) + (level > 0. ? 0 : 2);
+  vec2 mid = side(i) * u * .25;
+  vec2 center = stack ? mix(vec2(0., (1.5 - float(i)) * u.y * .25), mid, layoutMix) : mid;
   float width = stack ? u.x : u.x * .5;
-  vec2 uv = (p - center) / (max(width, (stack ? .56 : .73) * u.y) * vec2(1.6, 1.) / 1.30) + .5;
+  vec2 start = max(width, (stack ? .56 : .73) * u.y) * vec2(1.6, 1.) / 1.30;
+  vec2 uv = (p - center) / mix(start, picture() * 1.02, pan) + .5;
   vec4 sampleEye = body(i, uv);
-  vec3 face = pow(sampleEye.rgb, vec3(1. / 2.2));
-  vec3 c = mix(mix(INK, dye[i], .48), face, sampleEye.a);
+  if (pan > 0.) {
+    // 중심점이 빨리 움직이는 동안만 숏마다 실제로 움직이는 방향을 따라 잔상을 낸다.
+    vec2 stepUV = motion[i] * (pan * (1. - pan) * .036);
+    float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .005837)))) - .5;
+    for (int j = 1; j <= 6; ++j) {
+      vec2 delta = (float(j) + jitter) * stepUV;
+      sampleEye += body(i, uv + delta) + body(i, uv - delta);
+    }
+    sampleEye /= 13.;
+  }
+  vec3 face = pow(sampleEye.rgb / max(.01, sampleEye.a), vec3(1. / 2.2));
+  vec3 c = mix(mix(INK, dye[i], .48 - .18 * pan), face, sampleEye.a);
   float band = abs(uv.y - .53 + .025 * (uv.x - .5));
-  c = mix(c, INK, .24 * smoothstep(.19, .35, band) + .76 * smoothstep(.355, .365, band));
-  float s = stack ? abs(row - clamp(floor(row + .5), -1., 1.)) * .25 * u.y : seam(p);
-  return mix(mix(c, HOT, 1. - smoothstep(.009, .012, s)), INK, 1. - smoothstep(.005, .008, s));
-}
-
-// 눈에서 손으로 넘어가는 약 세 프레임에만 같은 방향의 붓선을 이어 그린다.
-vec3 drawCut(vec3 c, vec2 p) {
-  float dt = at - ${FOUR_STRIKE.grip};
-  if (gain < .5 || abs(dt) > .031) return c;
-  vec2 screen = p / unit();
-  float lane = (screen.y - .41 * screen.x) * 68.;
-  float seed = hash(floor(lane)), along = screen.x - dt * 40. + .58 * screen.y;
-  float cover = 1. - smoothstep(.34, .95, abs(along + .34 * (seed - .5)));
-  float width = 1. - smoothstep(.04, .5, abs(fract(lane) - .5));
-  vec3 brush = mix(INK, dye[slot_of(p)] * .72, seed * width);
-  brush = mix(brush, HOT, smoothstep(.77, .98, seed) * width);
-  return mix(c, brush, cover);
+  c = mix(c, INK, (1. - pan) * (.24 * smoothstep(.19, .35, band) + .76 * smoothstep(.355, .365, band)));
+  float s = min(abs(level), abs(across));
+  c = mix(mix(c, HOT, 1. - smoothstep(.009, .012, s)), INK, 1. - smoothstep(.005, .008, s));
+  if (pan > .8) c = mix(c, frame(panel(i, p), p), smoothstep(.8, 1., pan));
+  return c;
 }
 
 // 3D 손잡이의 금장, 화살 오늬, 검날 바로 위에 모이는 빛.
@@ -316,15 +325,15 @@ vec3 chargeGrip(vec3 c, vec2 p) {
 
 void main() {
   vec2 p = (vUv - .5) * unit();
-  if (eyes) {
-    gl_FragColor = vec4(drawCut(mix(eyePanels(p), HOT, gain * exp(-at / .03) * .9), p), 1.);
+  if (pan < 1.) {
+    gl_FragColor = vec4(mix(panPanels(p), HOT, gain * exp(-at / .03) * .9), 1.);
     return;
   }
   // 네 칸, 금, 빛줄기, 날리는 파편에 같은 이동·회전·확대를 준다.
   p = (p + recoil.xy + vec2(-p.y, p.x) * recoil.z) / (1. + recoil.w);
   if (burst_age < 0.) {
     float met = at - gathered + .052;
-    vec3 c = drawCut(chargeGrip(broken(p), p), p);
+    vec3 c = chargeGrip(broken(p), p);
     vec4 s = streams(p); c = c * (1. - s.a) + s.rgb;
     vec4 k = star(p, met, .15 + .1 * smoothstep(gathered, burst_at, at), 3., HOT); c = c * (1. - k.a) + k.rgb;
     c = mix(c, HOT, gain * exp(-at / .03) * .9);
@@ -389,14 +398,24 @@ export function weaponTime(c: Clip, clock: number, base: number) {
 }
 
 // 본편에서 3인 주인공이 완충 후 놓는 동작을 같은 시각에 샘플링한다.
-function finisher(b: Booth, clock: number, attack: number | null, close: boolean) {
+function finisher(b: Booth, clock: number, attack: number | null, close: boolean, travel: number) {
   const c = b.clip, t = (attack ?? 0) - STRIKE_AT;
   const base = releaseSeconds(c, c.start, t);
   const seconds = close ? weaponTime(c, clock, base) : base;
   const sword = b.sword && swordMotion(c, seconds, null);
   const bow = b.bow && bowMotion(c, seconds, null);
   const priest = c.cls === 'priest' ? judgmentPose(c, c.strike + Math.max(-.105, t)) : undefined;
-  b.actor.sampleMotion(clock, 1, 0, attack, sword?.pose ?? bow?.pose ?? priest);
+  const pose = sword?.pose ?? bow?.pose ?? priest;
+  // 가려 두었던 무기가 갑자기 나타나지 않도록 눈을 잡는 동안에도 같은 자세에서 시작한다.
+  // 활은 얼굴 옆으로 비켜 두었다가 시선을 따라 내려오며 겨눈다.
+  if (bow && travel < 1) {
+    const a = 1 - THREE.MathUtils.smoothstep(travel, 0, .7);
+    const [x, y, z] = bow.pose.foreL;
+    bow.pose.foreL = [x, y - .9 * a, z - .55 * a];
+    const [dx, dy, dz] = bow.pose.wy;
+    bow.pose.wy = [dx + .65 * a, dy, dz - .62 * a];
+  }
+  b.actor.sampleMotion(clock, 1, 0, attack, pose);
   if (sword) {
     const glimpse = close ? THREE.MathUtils.smoothstep(clock, FOUR_STRIKE.grip + .035, FOUR_STRIKE.pull - .055) : 0;
     b.sword!.update(base - c.strike, sword.held, sword.carry, glimpse);
@@ -413,7 +432,8 @@ export class StrikeCut {
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: {
       slot0: { value: null }, slot1: { value: null }, slot2: { value: null }, slot3: { value: null },
-      res: { value: new THREE.Vector2(1280, 720) }, at: { value: 0 }, eyes: { value: false }, burst_age: { value: -1 }, open_age: { value: -1 },
+      res: { value: new THREE.Vector2(1280, 720) }, at: { value: 0 }, pan: { value: 0 }, burst_age: { value: -1 }, open_age: { value: -1 },
+      motion: { value: CLASS_ORDER.map(() => new THREE.Vector2()) },
       sparkAt: { value: CLASS_ORDER.map(() => new THREE.Vector2()) },
       recoil: { value: new THREE.Vector4() },
       gathered: { value: FOUR_STRIKE.gathered }, burst_at: { value: FOUR_STRIKE.burst }, gain: { value: 1 },
@@ -425,6 +445,8 @@ export class StrikeCut {
   private readonly eye = new THREE.Camera();
   private readonly size = new THREE.Vector2();
   private readonly v = new THREE.Vector3();
+  private readonly eyeAt = new THREE.Vector3();
+  private readonly offset = new THREE.Vector3();
   private readonly gripAt = new THREE.Vector3();
   private readonly clearColor = new THREE.Color();
   private cast: ClassId[] = [];
@@ -546,58 +568,70 @@ export class StrikeCut {
   private pose(gl: THREE.WebGLRenderer): void {
     const aspect = this.size.x / Math.max(1, this.size.y), ux = Math.max(aspect, 1), uy = Math.max(1, 1 / aspect), tall = Math.max(.62 * uy, .344 * ux);
     const u = this.quad.material.uniforms, since = Math.min(this.t, FOUR_STRIKE.burst) - FOUR_STRIKE.hit, clock = Math.max(0, this.t);
-    const { eyes, focus, push, tighten, hand } = strikeFocus(clock, this.calm);
-    u.eyes.value = eyes && this.cast.every(cls => this.booths![cls].eyes);
+    const { pan, focus, push, tighten, hand } = strikeFocus(clock, this.calm);
+    const travel = u.pan.value = pan < 1 && this.cast.every(cls => this.booths![cls].eyes && this.booths![cls].grip) ? pan : 1;
     this.cast.forEach((cls, i) => {
       const b = this.booths![cls], look = LOOK[cls], side = i % 2 ? 1 : -1, up = i < 2 ? 1 : -1, flip = look.side !== side;
       u.mirror.value.setComponent(i, flip ? 1 : 0);
       const { attack, face, shot } = fourFinisher(cls, clock);
       b.bow?.restore();
-      b.actor.setUnarmed(u.eyes.value);
       b.actor.setExpression?.(null);
-      if (u.eyes.value) {
-        // 눈매를 가리지 않도록 이 컷에서만 팔을 내린다.
-        b.actor.sampleMotion(clock, 1, 0, null, {
-          ...attackPose(cls, 0, 0), armR: [-.45, -1, 0], foreR: [0, -1, 0], armL: [.45, -1, 0],
-        });
-      } else finisher(b, clock, attack, hand > 0);
+      finisher(b, clock, attack, travel < 1 || hand > 0, travel);
       b.actor.setExpression?.(focus ? 'focus' : face, clock + i * .031);
       b.actor.setWind?.(strikeGust(since), clock + CLASS_ORDER.indexOf(cls) * .37, new THREE.Color(this.colors[cls]).getHex());
       b.sun.position.set(side * 30, 45, 40);
       const cam = this.cam;
-      if (b.eyes && u.eyes.value) {
-        // 눈썹과 두 눈을 화면에 남긴다. 무기와 겹치지 않게 얼굴의 정면에서 찍는다.
-        b.eyes.getWorldPosition(this.v);
+      const close = GRIP[cls], lerp = THREE.MathUtils.lerp;
+      const gripSpan = ((cls === 'sword' ? .79 : cls === 'archer' ? .67 : .65) - .10 * tighten) * Math.max(1, .85 / aspect);
+      const bank = close.bank + side * .14 * (1 - tighten);
+      if (b.grip && (travel < 1 || hand > 0)) {
+        // 날밑과 칼집 사이가 보이도록 검은 손보다 조금 앞을 겨눈다.
+        b.grip.localToWorld(this.gripAt.set(0, cls === 'sword' ? .07 + .045 * tighten : .025, cls === 'archer' ? -.09 + .17 * tighten : 0));
+      }
+      if (b.eyes && travel < 1) {
+        // 눈썹과 두 눈을 잡은 구도에서 손 쪽으로 초점을 옮긴다.
+        b.eyes.getWorldPosition(this.eyeAt);
         const head = b.eyes.userData.faceSize ?? FACE_SIZE_DEFAULT;
         const brow = BROW[cls];
         const span = head * (brow.span - .32 * push), distance = 2.6 - .52 * push;
-        b.eyes.getWorldDirection(cam.position).multiplyScalar(distance).add(this.v);
-        cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distance)));
-        cam.lookAt(this.v);
+        b.eyes.getWorldDirection(this.offset);
+        cam.position.copy(this.eyeAt).addScaledVector(this.offset, distance);
+        cam.lookAt(this.eyeAt);
         cam.rotateZ(brow.bank);
         cam.translateY((brow.lift - .045 * push) * (aspect < 1 ? .78 : 1));
+        this.eyeAt.copy(cam.position).addScaledVector(this.offset, -distance);
+        // 눈과 손의 실제 위치를 따라 초점을 내린다. 두 방향 사이에서 거리를 유지해 얼굴에 파고들지 않는다.
+        this.v.set(1.35 * Math.sin(close.yaw), close.rise, 1.35 * Math.cos(close.yaw));
+        const radius = lerp(distance, this.v.length(), travel);
+        this.offset.lerp(this.v.normalize(), travel).setLength(radius);
+        this.v.lerpVectors(this.eyeAt, this.gripAt, travel);
+        cam.position.copy(this.v).add(this.offset);
+        cam.lookAt(this.v);
+        cam.rotateZ(lerp(brow.bank, bank, travel));
+        cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(lerp(span / distance, gripSpan / 1.35, travel) * .5));
       } else {
         // 칸의 배우가 +Z를 향하므로 3인 카메라의 오른쪽은 -X다.
-        const k = b.grip ? hand : 0, close = GRIP[cls], lerp = THREE.MathUtils.lerp;
+        const k = b.grip ? hand : 0;
         const lift = cls === 'priest' ? .075 * THREE.MathUtils.smoothstep(since, -.09, .09) : 0;
         this.v.set(-shot.lookRight, shot.lookUp + lift, shot.lookAhead);
         const turnWith = cls === 'priest' ? .34 * THREE.MathUtils.smoothstep(since, -.09, .10) : 0;
         const az = lerp(Math.atan2(-shot.right, shot.ahead) + look.yaw + turnWith, close.yaw, k);
         const dist = lerp(Math.hypot(shot.right, shot.ahead) * look.padding * THREE.MathUtils.clamp(.92 / aspect, 1, 1.65), 1.35, k);
-        const span = ((cls === 'sword' ? .79 : cls === 'archer' ? .67 : .65) - .10 * tighten) * Math.max(1, .85 / aspect);
-        cam.fov = lerp(shot.fov, THREE.MathUtils.radToDeg(2 * Math.atan(span / 2.7)), k);
+        cam.fov = lerp(shot.fov, THREE.MathUtils.radToDeg(2 * Math.atan(gripSpan / 2.7)), k);
         cam.position.set(Math.sin(az) * dist, lerp(shot.up + lift + (cls === 'sword' ? .28 : 0), close.rise, k), Math.cos(az) * dist);
-        if (k && b.grip) {
-          // 날밑과 칼집 사이가 보이도록 검은 손보다 조금 앞을 겨눈다.
-          b.grip.localToWorld(this.gripAt.set(0, cls === 'sword' ? .07 + .045 * tighten : .025, cls === 'archer' ? -.09 + .17 * tighten : 0));
+        if (k) {
           this.v.lerp(this.gripAt, k);
           cam.position.addScaledVector(this.gripAt, k);
         }
         cam.lookAt(this.v);
-        cam.rotateZ(lerp(shot.roll, close.bank + side * .14 * (1 - tighten), k));
+        cam.rotateZ(lerp(shot.roll, bank, k));
       }
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld();
+      if (travel > 0 && travel < 1) {
+        this.v.subVectors(this.gripAt, this.eyeAt).transformDirection(cam.matrixWorldInverse);
+        u.motion.value[i].set((flip ? -1 : 1) * this.v.x / cam.aspect, this.v.y);
+      }
       if (b.grip && hand > 0) {
         const edge = cls === 'sword' ? .244 : cls === 'mage' ? .16 : cls === 'priest' ? .12 : 0;
         b.grip.localToWorld(this.v.set(0, edge, cls === 'archer' ? .09 : 0)).project(cam);

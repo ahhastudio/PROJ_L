@@ -34,6 +34,7 @@ const ZOOM_RATE = 30;
 const WHEEL_RATE = 16;
 const GROUP_RATE = 5;                // 1/초, 동료가 모이고 흩어질 때 구도가 따라가는 빠르기
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
+export const FLYBY_SECONDS = .6;
 const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
 /** 가로 화각의 한계(도): 서서 볼 때와 빠르게 쫓을 때. */
 const MAX_ACROSS = 86;
@@ -613,17 +614,27 @@ export class CameraRig {
       this.look.copy(look);
       this.fov = fov;
     }
-    // 네 칸을 뚫은 선두가 렌즈를 덮을 때 바로 후방 추적으로 잇는다.
-    // 추적 위치는 위에서 계속 갱신해, 컷이 바뀔 때 카메라가 시작점에서 다시 출발하지 않는다.
-    if (this.mode === 'follow' && this.launchAge >= 0 && this.launchAge < .36) {
-      const t = this.launchAge / .36;
-      const ahead = 33 - 17 * t - 14 * t * t;
-      const side = 3.5 * (1 - t) + .38;
+    // 파편을 뚫고 나온 광선의 옆을 스친다. 선두 기준으로 반경과 방위각을 따로 바꿔
+    // 시점이 광선 안을 관통하지 않게 하고, 매 프레임 계산한 후방 추적 궤도에 합류한다.
+    if (this.mode === 'follow' && this.launchAge >= 0 && this.launchAge < FLYBY_SECONDS) {
+      const t = this.launchAge, step = THREE.MathUtils.smoothstep;
+      const pass = step(t, 0, .39), turn = step(t, .18, .59), settle = step(t, .405, FLYBY_SECONDS);
+      const x = this.eye.x - tx, z = this.eye.z + ty;
+      const rear = Math.atan2(x * rx - z * ry, z * fy - x * fx);
+      const angle = lerp(Math.PI - .11 - .13 * pass, rear, turn);
+      const near = 5.6 + 27.6 * Math.pow(Math.max(0, 1 - t / .39), 1.4);
+      const radius = lerp(near, Math.hypot(x, z), settle);
+      const ahead = -radius * Math.cos(angle), side = radius * Math.sin(angle);
       const h = this.followH - this.aimHeight;
-      simToWorld(tx + fx * ahead + rx * side, ty + fy * ahead + ry * side, this.eye, 1.6 + 1.55 * t * t + h);
-      simToWorld(tx, ty, this.look, 3.65 + h);
-      this.fov = lens(48 + 18 * t * t, aspect);
-      roll = (6 - 12 * t) * DEG;
+      const up = lerp(1.6 + h + 1.45 * pass, this.eye.y, settle);
+      // 후방 추적 카메라의 긴 시선 벡터가 회전을 미리 잡아당기지 않도록 단위 방향끼리 섞는다.
+      const rearRay = this.v.subVectors(this.look, this.eye).normalize();
+      simToWorld(tx + fx * ahead + rx * side, ty + fy * ahead + ry * side, this.eye, up);
+      const lag = .62 * Math.sin(Math.PI * turn);
+      simToWorld(tx - fx * lag, ty - fy * lag, this.look, 3.65 + h);
+      this.look.sub(this.eye).normalize().lerp(rearRay, step(t, .46, FLYBY_SECONDS)).normalize().add(this.eye);
+      this.fov = lerp(lens(48 + 23 * pass, aspect), this.fov, settle);
+      roll = lerp((6 - 14 * pass - 5 * Math.sin(Math.PI * turn)) * DEG, roll, settle);
     }
     this.roll = roll;
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Group, PerspectiveCamera, Vector3 } from 'three';
 import { spiralArc } from '../../src/chase-preview';
-import { CameraRig, VIEW_FAR, VIEW_FREE } from '../../src/render/camera';
+import { CameraRig, FLYBY_SECONDS, VIEW_FAR, VIEW_FREE } from '../../src/render/camera';
 import { LandmarkMarkers } from '../../src/render/landmarks';
 import type { Stage } from '../../src/render/scene';
 import { GAME_DATA } from '../../src/sim/data';
@@ -78,31 +78,38 @@ describe('마당과 추적 카메라', () => {
     }
   });
 
-  it.each([16 / 9, 9 / 19.5])('파편 뒤에서 광선이 정면으로 다가오고 후방 추적에 한 번에 이어진다 (%f)', aspect => {
-    const { rig, camera } = scene(aspect);
-    const rear = scene(aspect);
-    rig.drama = rear.rig.drama = 1;
-    let distance = Infinity;
-    for (let i = 0; i < 48; i++) {
-      const t = i / 60, y = 90 * t;
-      rig.follow(0, y, 0, 1 / 60, 1.2, 90, true, 0, t);
-      rear.rig.follow(0, y, 0, 1 / 60, 1.2, 90, true);
-      rig.update(1 / 60);
-      rear.rig.update(1 / 60);
-      const beam = new Vector3(0, 3.65, rig.focusY - y);
-      if (i <= 21) {
-        expect(camera.position.z).toBeLessThan(beam.z);
-        expect(camera.position.distanceTo(beam)).toBeLessThan(distance);
-        distance = camera.position.distanceTo(beam);
-        camera.updateMatrixWorld();
-        beam.project(camera);
-        expect(Math.max(Math.abs(beam.x), Math.abs(beam.y))).toBeLessThan(.01);
-      } else {
-        expect(camera.position.z).toBeGreaterThan(beam.z);
-        expect(camera.position).toEqual(rear.camera.position);
-        expect(camera.quaternion.toArray()).toEqual(rear.camera.quaternion.toArray());
-        expect(camera.fov).toBe(rear.camera.fov);
+  it.each([16 / 9, 9 / 19.5])('광선 옆으로 돌아 렌즈를 통과하지 않고 후방 추적에 합류한다 (%f)', aspect => {
+    for (const hz of [30, 60, 120]) {
+      const { rig, camera } = scene(aspect), rear = scene(aspect);
+      rig.drama = rear.rig.drama = 1;
+      const prev = camera.quaternion.clone();
+      let crossed = 0, wasAhead = true;
+      for (let i = 0; i < .72 * hz; i++) {
+        const t = i / hz, y = 90 * t;
+        rig.follow(0, y, 0, 1 / hz, 1.2, 90, true, 0, t);
+        rear.rig.follow(0, y, 0, 1 / hz, 1.2, 90, true);
+        rig.update(1 / hz);
+        rear.rig.update(1 / hz);
+        const beam = new Vector3(0, 3.65, rig.focusY - y);
+        const ahead = camera.position.z < beam.z;
+        if (ahead !== wasAhead) crossed++;
+        wasAhead = ahead;
+        if (i) expect(camera.quaternion.angleTo(prev)).toBeLessThan(16 / hz);
+        prev.copy(camera.quaternion);
+        if (t < FLYBY_SECONDS) {
+          expect(camera.position.distanceTo(beam)).toBeGreaterThan(5);
+          if (t < .3) expect(ahead).toBe(true);
+          camera.updateMatrixWorld();
+          beam.project(camera);
+          expect(Math.max(Math.abs(beam.x), Math.abs(beam.y))).toBeLessThan(.65);
+        } else {
+          expect(ahead).toBe(false);
+          expect(camera.position).toEqual(rear.camera.position);
+          expect(camera.quaternion.toArray()).toEqual(rear.camera.quaternion.toArray());
+          expect(camera.fov).toBe(rear.camera.fov);
+        }
       }
+      expect(crossed).toBe(1);
     }
   });
 
