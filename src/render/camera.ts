@@ -34,7 +34,7 @@ const ZOOM_RATE = 30;
 const WHEEL_RATE = 16;
 const GROUP_RATE = 5;                // 1/초, 동료가 모이고 흩어질 때 구도가 따라가는 빠르기
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
-export const FLYBY_SECONDS = .6;
+export const FLYBY_SECONDS = .63;
 const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
 /** 가로 화각의 한계(도): 서서 볼 때와 빠르게 쫓을 때. */
 const MAX_ACROSS = 86;
@@ -618,23 +618,22 @@ export class CameraRig {
     // 시점이 광선 안을 관통하지 않게 하고, 매 프레임 계산한 후방 추적 궤도에 합류한다.
     if (this.mode === 'follow' && this.launchAge >= 0 && this.launchAge < FLYBY_SECONDS) {
       const t = this.launchAge, step = THREE.MathUtils.smoothstep;
-      const pass = step(t, 0, .39), turn = step(t, .18, .59), settle = step(t, .405, FLYBY_SECONDS);
+      // 수평선을 고정한 채 한 호로 돈다. 선두가 화면을 덮기 전에 추적 거리로 이어간다.
+      const turn = step(t, 0, FLYBY_SECONDS), settle = step(t, .34, FLYBY_SECONDS);
       const x = this.eye.x - tx, z = this.eye.z + ty;
       const rear = Math.atan2(x * rx - z * ry, z * fy - x * fx);
-      const angle = lerp(Math.PI - .11 - .13 * pass, rear, turn);
-      const near = 5.6 + 27.6 * Math.pow(Math.max(0, 1 - t / .39), 1.4);
+      const angle = lerp(Math.PI - .12, rear, turn);
+      const near = 10.5 + 22.5 * Math.max(0, 1 - t / .49) ** 2;
       const radius = lerp(near, Math.hypot(x, z), settle);
       const ahead = -radius * Math.cos(angle), side = radius * Math.sin(angle);
       const h = this.followH - this.aimHeight;
-      const up = lerp(1.6 + h + 1.45 * pass, this.eye.y, settle);
-      // 후방 추적 카메라의 긴 시선 벡터가 회전을 미리 잡아당기지 않도록 단위 방향끼리 섞는다.
+      const up = lerp(2.32 + h, this.eye.y, settle);
       const rearRay = this.v.subVectors(this.look, this.eye).normalize();
       simToWorld(tx + fx * ahead + rx * side, ty + fy * ahead + ry * side, this.eye, up);
-      const lag = .62 * Math.sin(Math.PI * turn);
-      simToWorld(tx - fx * lag, ty - fy * lag, this.look, 3.65 + h);
-      this.look.sub(this.eye).normalize().lerp(rearRay, step(t, .46, FLYBY_SECONDS)).normalize().add(this.eye);
-      this.fov = lerp(lens(48 + 23 * pass, aspect), this.fov, settle);
-      roll = lerp((6 - 14 * pass - 5 * Math.sin(Math.PI * turn)) * DEG, roll, settle);
+      simToWorld(tx, ty, this.look, 3.65 + h);
+      this.look.sub(this.eye).normalize().lerp(rearRay, step(t, .42, FLYBY_SECONDS)).normalize().add(this.eye);
+      this.fov = lerp(lens(53, aspect), this.fov, turn);
+      roll *= settle;
     }
     this.roll = roll;
   }
@@ -652,7 +651,9 @@ export class CameraRig {
     if (this.roll) cam.rotateZ(this.roll);
     // 바짝 붙은 연출 카메라에서는 같은 흔들림도 화면을 통째로 튀게 하므로 거리만큼 줄인다
     const close = this.mode === 'shot' ? Math.min(1, this.eye.distanceTo(this.look) / 3) : 1;
-    const s = (this.trauma * this.trauma * (SHAKE_MAX + TEAM_SHAKE * this.dramaNow) + Math.max(0, this.rumble)) * this.userShake * close;
+    const launch = this.mode === 'follow' && this.launchAge >= 0
+      ? THREE.MathUtils.smoothstep(this.launchAge, .4, FLYBY_SECONDS) : 1;
+    const s = (this.trauma * this.trauma * (SHAKE_MAX + TEAM_SHAKE * this.dramaNow) + Math.max(0, this.rumble)) * this.userShake * close * launch;
     if (s > 0) {
       // 카메라의 좌우·상하 축에서만 흔든다. 렌더 프레임 수와 무관하게 같은 파형을 쓴다.
       const t = this.clock;

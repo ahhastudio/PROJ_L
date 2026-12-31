@@ -30,7 +30,7 @@ export const TRIO_FINISH = {
  * 숨을 죽였다가(gathered) 네 칸이 한꺼번에 터진다(burst).
  */
 export const FOUR_STRIKE = {
-  gaze: .325, grip: .45, tight: .57, pull: .67,
+  gaze: .325, grip: .45, tight: .55, pull: .67,
   hit: .81, crack: .825, gathered: 1.035, burst: 1.21,
 } as const;
 

@@ -33,33 +33,32 @@ const BROW: Record<ClassId, { span: number; lift: number; bank: number }> = {
 };
 // 손잡이가 팔이나 몸통에 가려지지 않는 방향에서 시작한다.
 const GRIP: Record<ClassId, { yaw: number; bank: number; rise: number }> = {
-  sword: { yaw: .42, bank: -.48, rise: .16 },
-  archer: { yaw: -.95, bank: .13, rise: .06 },
-  mage: { yaw: -.52, bank: -.35, rise: -.1 },
-  priest: { yaw: .61, bank: .33, rise: .02 },
+  sword: { yaw: .42, bank: -.14, rise: .16 },
+  archer: { yaw: -.95, bank: .04, rise: .06 },
+  mage: { yaw: -.52, bank: -.12, rise: -.1 },
+  priest: { yaw: .61, bank: .12, rise: .02 },
 };
 
 export function strikeFocus(clock: number, calm: boolean) {
   const { gaze, grip, tight, pull, hit } = FOUR_STRIKE;
   return {
     push: THREE.MathUtils.smoothstep(clock, 0, gaze),
-    pan: calm ? 1 : THREE.MathUtils.smoothstep(clock, grip - .07, grip + .07),
+    pan: calm ? 1 : THREE.MathUtils.smoothstep(clock, grip - .09, tight),
     eyes: !calm && clock < grip,
     focus: !calm && clock >= gaze && clock < grip,
-    tighten: THREE.MathUtils.smoothstep(clock, grip, tight),
-    hand: calm || clock < grip ? 0 : 1 - THREE.MathUtils.smoothstep(clock, pull, hit - .035),
+    hand: calm || clock < grip ? 0 : 1 - THREE.MathUtils.smoothstep(clock, pull, hit - .012),
   };
 }
 
 // 타격과 파편이 튀는 순간에만 화면 전체를 밀었다 되돌린다. 뒤 장면을 기다리는 동안에는 감쇠한다.
 export function strikeRecoil(out: THREE.Vector4, clock: number, opening: number, calm: boolean) {
   const burst = clock - FOUR_STRIKE.burst;
-  const t = burst < 0 ? clock - FOUR_STRIKE.crack : opening < 0 ? burst : opening;
-  if (calm || t < 0 || t >= .24) return out.set(0, 0, 0, 0);
-  const strength = burst < 0 ? .68 : opening < 0 ? .52 : 1;
-  const weight = strength * Math.exp(-t * 13) * (1 - THREE.MathUtils.smoothstep(t, .15, .24));
-  return out.set(.027 * Math.cos(105 * t), .019 * Math.sin(132 * t - .9),
-    .018 * Math.cos(83 * t), .054).multiplyScalar(weight);
+  // 파편이 열리는 순간에만 한 번 밀고, 준비를 기다리는 동안에는 다시 흔들지 않는다.
+  const t = burst < 0 ? clock - FOUR_STRIKE.crack : opening;
+  if (calm || t < 0 || t >= .16) return out.set(0, 0, 0, 0);
+  const strength = burst < 0 ? .68 : 1;
+  const weight = strength * (1 - THREE.MathUtils.smoothstep(t, 0, .16));
+  return out.set(0, -.016, 0, .042).multiplyScalar(weight);
 }
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -256,24 +255,24 @@ vec3 broken(vec2 p) {
 vec3 panPanels(vec2 p) {
   vec2 u = unit();
   bool stack = u.y > u.x;
-  float layoutMix = smoothstep(.12, .88, pan);
+
   float across = dot(p, vec2(cos(joint.x), sin(joint.x)));
   float level = dot(p, vec2(-sin(joint.y), cos(joint.y)));
   if (stack) {
     float row = p.y + .038 * p.x;
-    level = mix(row, level, layoutMix);
-    across = mix((level > 0. ? .25 : -.25) * u.y - row, across, layoutMix);
+    level = mix(row, level, pan);
+    across = mix((level > 0. ? .25 : -.25) * u.y - row, across, pan);
   }
   int i = (across > 0. ? 1 : 0) + (level > 0. ? 0 : 2);
   vec2 mid = side(i) * u * .25;
-  vec2 center = stack ? mix(vec2(0., (1.5 - float(i)) * u.y * .25), mid, layoutMix) : mid;
+  vec2 center = stack ? mix(vec2(0., (1.5 - float(i)) * u.y * .25), mid, pan) : mid;
   float width = stack ? u.x : u.x * .5;
   vec2 start = max(width, (stack ? .56 : .73) * u.y) * vec2(1.6, 1.) / 1.30;
   vec2 uv = (p - center) / mix(start, picture() * 1.02, pan) + .5;
   vec4 sampleEye = body(i, uv);
   if (pan > 0.) {
     // 중심점이 빨리 움직이는 동안만 숏마다 실제로 움직이는 방향을 따라 잔상을 낸다.
-    vec2 stepUV = motion[i] * (pan * (1. - pan) * .036);
+    vec2 stepUV = motion[i] * (pan * (1. - pan) * .019);
     float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .005837)))) - .5;
     for (int j = 1; j <= 6; ++j) {
       vec2 delta = (float(j) + jitter) * stepUV;
@@ -568,7 +567,7 @@ export class StrikeCut {
   private pose(gl: THREE.WebGLRenderer): void {
     const aspect = this.size.x / Math.max(1, this.size.y), ux = Math.max(aspect, 1), uy = Math.max(1, 1 / aspect), tall = Math.max(.62 * uy, .344 * ux);
     const u = this.quad.material.uniforms, since = Math.min(this.t, FOUR_STRIKE.burst) - FOUR_STRIKE.hit, clock = Math.max(0, this.t);
-    const { pan, focus, push, tighten, hand } = strikeFocus(clock, this.calm);
+    const { pan, focus, push, hand } = strikeFocus(clock, this.calm);
     const travel = u.pan.value = pan < 1 && this.cast.every(cls => this.booths![cls].eyes && this.booths![cls].grip) ? pan : 1;
     this.cast.forEach((cls, i) => {
       const b = this.booths![cls], look = LOOK[cls], side = i % 2 ? 1 : -1, up = i < 2 ? 1 : -1, flip = look.side !== side;
@@ -582,11 +581,11 @@ export class StrikeCut {
       b.sun.position.set(side * 30, 45, 40);
       const cam = this.cam;
       const close = GRIP[cls], lerp = THREE.MathUtils.lerp;
-      const gripSpan = ((cls === 'sword' ? .79 : cls === 'archer' ? .67 : .65) - .10 * tighten) * Math.max(1, .85 / aspect);
-      const bank = close.bank + side * .14 * (1 - tighten);
+      const gripSpan = (cls === 'sword' ? .72 : cls === 'archer' ? .6 : .57) * Math.max(1, .85 / aspect);
+      const bank = close.bank;
       if (b.grip && (travel < 1 || hand > 0)) {
         // 날밑과 칼집 사이가 보이도록 검은 손보다 조금 앞을 겨눈다.
-        b.grip.localToWorld(this.gripAt.set(0, cls === 'sword' ? .07 + .045 * tighten : .025, cls === 'archer' ? -.09 + .17 * tighten : 0));
+        b.grip.localToWorld(this.gripAt.set(0, cls === 'sword' ? .115 : .025, cls === 'archer' ? .08 : 0));
       }
       if (b.eyes && travel < 1) {
         // 눈썹과 두 눈을 잡은 구도에서 손 쪽으로 초점을 옮긴다.

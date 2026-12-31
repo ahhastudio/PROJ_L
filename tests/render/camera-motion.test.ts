@@ -84,7 +84,7 @@ describe('마당과 추적 카메라', () => {
       rig.drama = rear.rig.drama = 1;
       const prev = camera.quaternion.clone();
       let crossed = 0, wasAhead = true;
-      for (let i = 0; i < .72 * hz; i++) {
+      for (let i = 0; i < (FLYBY_SECONDS + .1) * hz; i++) {
         const t = i / hz, y = 90 * t;
         rig.follow(0, y, 0, 1 / hz, 1.2, 90, true, 0, t);
         rear.rig.follow(0, y, 0, 1 / hz, 1.2, 90, true);
@@ -94,10 +94,10 @@ describe('마당과 추적 카메라', () => {
         const ahead = camera.position.z < beam.z;
         if (ahead !== wasAhead) crossed++;
         wasAhead = ahead;
-        if (i) expect(camera.quaternion.angleTo(prev)).toBeLessThan(16 / hz);
+        if (i) expect(camera.quaternion.angleTo(prev)).toBeLessThan(8 / hz);
         prev.copy(camera.quaternion);
         if (t < FLYBY_SECONDS) {
-          expect(camera.position.distanceTo(beam)).toBeGreaterThan(5);
+          expect(camera.position.distanceTo(beam)).toBeGreaterThan(9);
           if (t < .3) expect(ahead).toBe(true);
           camera.updateMatrixWorld();
           beam.project(camera);
