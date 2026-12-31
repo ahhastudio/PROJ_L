@@ -29,7 +29,7 @@ export const IGNITE_DIVE = .76;
 export const IGNITE_GLARE = .925;
 
 /** 전투 표정: 노려보기(이를 악문다), 포효. 입은 발동부터 줄곧 다물고 있다가 마지막 한 방에서 한 번만 벌린다. */
-export type BattlePose = 'glare' | 'roar';
+export type BattlePose = 'glare' | 'focus' | 'roar';
 /** 발사: 노려보며 달려들다 무기를 휘두르기 직전(칼은 슬로모션이 시작될 때)부터 포효한다. */
 export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
 

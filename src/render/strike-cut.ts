@@ -8,7 +8,7 @@ import { CLASS_ORDER, type ClassId } from '../sim/types';
 import { FACE_SIZE_DEFAULT, FACE_SOCKET, WEAPON_TIP, createMotionActor } from './assets';
 import { strikeGust } from './hero-wind';
 import { attackPose, STRIKE_AT } from './hero-pose';
-import { WEAPON_CORE } from './hero-weapons';
+import { PART, WEAPON_CORE } from './hero-weapons';
 import { clip, type Clip } from '../motion/clip';
 import { releaseSeconds } from '../motion/field';
 import { DrawCostume, swordMotion } from '../motion/draw';
@@ -34,7 +34,7 @@ const BROW: Record<ClassId, { span: number; lift: number; bank: number }> = {
 // 손잡이가 팔이나 몸통에 가려지지 않는 방향에서 시작한다.
 const GRIP: Record<ClassId, { yaw: number; bank: number; rise: number }> = {
   sword: { yaw: .42, bank: -.48, rise: .16 },
-  archer: { yaw: -.87, bank: .13, rise: .06 },
+  archer: { yaw: -.95, bank: .13, rise: .06 },
   mage: { yaw: -.52, bank: -.35, rise: -.1 },
   priest: { yaw: .61, bank: .33, rise: .02 },
 };
@@ -44,6 +44,7 @@ export function strikeFocus(clock: number, calm: boolean) {
   return {
     push: THREE.MathUtils.smoothstep(clock, 0, gaze),
     eyes: !calm && clock < grip,
+    focus: !calm && clock >= gaze && clock < grip,
     tighten: THREE.MathUtils.smoothstep(clock, grip, tight),
     hand: calm || clock < grip ? 0 : 1 - THREE.MathUtils.smoothstep(clock, pull, hit - .035),
   };
@@ -80,6 +81,7 @@ uniform vec4 recoil;
 uniform vec3 dye[4];
 // 칸마다 무기 끝(xy), 공격하는 때, 줄기의 굵기
 uniform vec4 tip[4];
+uniform vec2 sparkAt[4];
 uniform vec2 joint;
 // 1이면 그림을 좌우로 뒤집는다: 무기가 늘 가운데 쪽으로 나간다
 uniform vec4 mirror;
@@ -266,17 +268,63 @@ vec3 eyePanels(vec2 p) {
   return mix(mix(c, HOT, 1. - smoothstep(.009, .012, s)), INK, 1. - smoothstep(.005, .008, s));
 }
 
+// 눈에서 손으로 넘어가는 약 세 프레임에만 같은 방향의 붓선을 이어 그린다.
+vec3 drawCut(vec3 c, vec2 p) {
+  float dt = at - ${FOUR_STRIKE.grip};
+  if (gain < .5 || abs(dt) > .031) return c;
+  vec2 screen = p / unit();
+  float lane = (screen.y - .41 * screen.x) * 68.;
+  float seed = hash(floor(lane)), along = screen.x - dt * 40. + .58 * screen.y;
+  float cover = 1. - smoothstep(.34, .95, abs(along + .34 * (seed - .5)));
+  float width = 1. - smoothstep(.04, .5, abs(fract(lane) - .5));
+  vec3 brush = mix(INK, dye[slot_of(p)] * .72, seed * width);
+  brush = mix(brush, HOT, smoothstep(.77, .98, seed) * width);
+  return mix(c, brush, cover);
+}
+
+// 3D 손잡이의 금장, 화살 오늬, 검날 바로 위에 모이는 빛.
+vec3 chargeGrip(vec3 c, vec2 p) {
+  float t = (at - ${FOUR_STRIKE.grip}) / ${FOUR_STRIKE.pull - FOUR_STRIKE.grip};
+  if (gain < .5 || t <= 0. || t >= 1.32) return c;
+  int i = slot_of(p), who = kind(i);
+  vec2 q = p - sparkAt[i];
+  float d = length(q), power = smoothstep(.06, .84, t) * (1. - smoothstep(.9, 1.28, t));
+  float beat = t + (who == 0 ? .07 : who == 3 ? -.06 : 0.);
+  float flash = smoothstep(.58, .83, beat) * (1. - smoothstep(.84, 1.13, beat));
+  vec3 light = mix(dye[i], HOT, .36);
+  if (who >= 2) {
+    float turn = who == 2 ? 1. : -1.;
+    for (int n = 0; n < 9; n++) {
+      float seed = hash(float(n) + float(i) * 9.);
+      float a = seed * 6.283 + turn * t * 1.35;
+      float r = (.11 + .19 * seed) * (1. - smoothstep(.03, 1., t));
+      vec2 axis = vec2(cos(a), sin(a));
+      vec2 s = vec2(dot(q, axis) - r, dot(q, vec2(-axis.y, axis.x)));
+      float spark = 1. - smoothstep(.003, .008, length(s * vec2(.29, 1.)));
+      c = mix(c, HOT, spark * smoothstep(0., .32, t) * (1. - smoothstep(.75, 1., t)));
+    }
+    c += light * power * (.48 * exp(-d * 16.) + .18 * exp(-d * 5.));
+  } else if (who == 0) light = vec3(.48, .88, 1.);
+  float angle = who == 0 ? -.36 : who == 1 ? .24 : -.17;
+  vec2 across = vec2(cos(angle), sin(angle));
+  vec2 ray = abs(vec2(dot(q, across), dot(q, vec2(-across.y, across.x))));
+  float blade = min(ray.x * .047 + ray.y, ray.x + ray.y * .13);
+  float size = (who == 1 ? .006 : .010) * flash;
+  c += light * .78 * exp(-d * 25.) * flash;
+  return mix(c, HOT, (1. - smoothstep(size * .44, size + .001, blade)) * flash);
+}
+
 void main() {
   vec2 p = (vUv - .5) * unit();
   if (eyes) {
-    gl_FragColor = vec4(mix(eyePanels(p), HOT, gain * exp(-at / .03) * .9), 1.);
+    gl_FragColor = vec4(drawCut(mix(eyePanels(p), HOT, gain * exp(-at / .03) * .9), p), 1.);
     return;
   }
   // 네 칸, 금, 빛줄기, 날리는 파편에 같은 이동·회전·확대를 준다.
   p = (p + recoil.xy + vec2(-p.y, p.x) * recoil.z) / (1. + recoil.w);
   if (burst_age < 0.) {
     float met = at - gathered + .052;
-    vec3 c = broken(p);
+    vec3 c = drawCut(chargeGrip(broken(p), p), p);
     vec4 s = streams(p); c = c * (1. - s.a) + s.rgb;
     vec4 k = star(p, met, .15 + .1 * smoothstep(gathered, burst_at, at), 3., HOT); c = c * (1. - k.a) + k.rgb;
     c = mix(c, HOT, gain * exp(-at / .03) * .9);
@@ -332,15 +380,27 @@ interface Booth {
   bow?: BowCostume;
 }
 
+// 손 컷 안에서만 원래 클립의 준비 동작을 당겨 쓴다. 발도는 한 번 시작하면 되감지 않는다.
+export function weaponTime(c: Clip, clock: number, base: number) {
+  const draw = THREE.MathUtils.smoothstep(clock, FOUR_STRIKE.grip, FOUR_STRIKE.pull - .04);
+  if (c.cls === 'sword') return Math.max(base, c.strike - .133 + .034 * draw);
+  if (c.cls === 'archer') return base - 1.25 * (1 - draw);
+  return base;
+}
+
 // 본편에서 3인 주인공이 완충 후 놓는 동작을 같은 시각에 샘플링한다.
-function finisher(b: Booth, clock: number, attack: number | null) {
+function finisher(b: Booth, clock: number, attack: number | null, close: boolean) {
   const c = b.clip, t = (attack ?? 0) - STRIKE_AT;
-  const seconds = releaseSeconds(c, c.start, t);
+  const base = releaseSeconds(c, c.start, t);
+  const seconds = close ? weaponTime(c, clock, base) : base;
   const sword = b.sword && swordMotion(c, seconds, null);
   const bow = b.bow && bowMotion(c, seconds, null);
   const priest = c.cls === 'priest' ? judgmentPose(c, c.strike + Math.max(-.105, t)) : undefined;
   b.actor.sampleMotion(clock, 1, 0, attack, sword?.pose ?? bow?.pose ?? priest);
-  if (sword) b.sword!.update(seconds - c.strike, sword.held, sword.carry);
+  if (sword) {
+    const glimpse = close ? THREE.MathUtils.smoothstep(clock, FOUR_STRIKE.grip + .035, FOUR_STRIKE.pull - .055) : 0;
+    b.sword!.update(base - c.strike, sword.held, sword.carry, glimpse);
+  }
   if (bow) b.bow!.update(bow);
 }
 
@@ -354,6 +414,7 @@ export class StrikeCut {
     uniforms: {
       slot0: { value: null }, slot1: { value: null }, slot2: { value: null }, slot3: { value: null },
       res: { value: new THREE.Vector2(1280, 720) }, at: { value: 0 }, eyes: { value: false }, burst_age: { value: -1 }, open_age: { value: -1 },
+      sparkAt: { value: CLASS_ORDER.map(() => new THREE.Vector2()) },
       recoil: { value: new THREE.Vector4() },
       gathered: { value: FOUR_STRIKE.gathered }, burst_at: { value: FOUR_STRIKE.burst }, gain: { value: 1 },
       dye: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }, tip: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
@@ -395,7 +456,7 @@ export class StrikeCut {
         const sword = cls === 'sword' ? new DrawCostume(actor.object) : undefined;
         if (sword) actor.sheath = sword.dock;
         const bow = cls === 'archer' ? new BowCostume(actor.object) : undefined;
-        const grip = actor.object.getObjectByName(cls === 'archer' ? 'archerGrip' : WEAPON_CORE);
+        const grip = actor.object.getObjectByName(cls === 'archer' ? PART.arrow : WEAPON_CORE);
         return [cls, { scene, sun, actor, sword, bow, grip, clip: clip(cls, 'full'),
           tip: actor.object.getObjectByName(WEAPON_TIP), eyes: actor.object.getObjectByName(FACE_SOCKET) }];
       })) as Record<ClassId, Booth>;
@@ -485,7 +546,7 @@ export class StrikeCut {
   private pose(gl: THREE.WebGLRenderer): void {
     const aspect = this.size.x / Math.max(1, this.size.y), ux = Math.max(aspect, 1), uy = Math.max(1, 1 / aspect), tall = Math.max(.62 * uy, .344 * ux);
     const u = this.quad.material.uniforms, since = Math.min(this.t, FOUR_STRIKE.burst) - FOUR_STRIKE.hit, clock = Math.max(0, this.t);
-    const { eyes, push, tighten, hand } = strikeFocus(clock, this.calm);
+    const { eyes, focus, push, tighten, hand } = strikeFocus(clock, this.calm);
     u.eyes.value = eyes && this.cast.every(cls => this.booths![cls].eyes);
     this.cast.forEach((cls, i) => {
       const b = this.booths![cls], look = LOOK[cls], side = i % 2 ? 1 : -1, up = i < 2 ? 1 : -1, flip = look.side !== side;
@@ -499,8 +560,8 @@ export class StrikeCut {
         b.actor.sampleMotion(clock, 1, 0, null, {
           ...attackPose(cls, 0, 0), armR: [-.45, -1, 0], foreR: [0, -1, 0], armL: [.45, -1, 0],
         });
-      } else finisher(b, clock, attack);
-      b.actor.setExpression?.(face, clock + i * .031);
+      } else finisher(b, clock, attack, hand > 0);
+      b.actor.setExpression?.(focus ? 'focus' : face, clock + i * .031);
       b.actor.setWind?.(strikeGust(since), clock + CLASS_ORDER.indexOf(cls) * .37, new THREE.Color(this.colors[cls]).getHex());
       b.sun.position.set(side * 30, 45, 40);
       const cam = this.cam;
@@ -523,19 +584,26 @@ export class StrikeCut {
         const turnWith = cls === 'priest' ? .34 * THREE.MathUtils.smoothstep(since, -.09, .10) : 0;
         const az = lerp(Math.atan2(-shot.right, shot.ahead) + look.yaw + turnWith, close.yaw, k);
         const dist = lerp(Math.hypot(shot.right, shot.ahead) * look.padding * THREE.MathUtils.clamp(.92 / aspect, 1, 1.65), 1.35, k);
-        const span = (.65 - .14 * tighten) * Math.max(1, .85 / aspect);
+        const span = ((cls === 'sword' ? .79 : cls === 'archer' ? .67 : .65) - .10 * tighten) * Math.max(1, .85 / aspect);
         cam.fov = lerp(shot.fov, THREE.MathUtils.radToDeg(2 * Math.atan(span / 2.7)), k);
         cam.position.set(Math.sin(az) * dist, lerp(shot.up + lift + (cls === 'sword' ? .28 : 0), close.rise, k), Math.cos(az) * dist);
         if (k && b.grip) {
-          b.grip.getWorldPosition(this.gripAt);
+          // 날밑과 칼집 사이가 보이도록 검은 손보다 조금 앞을 겨눈다.
+          b.grip.localToWorld(this.gripAt.set(0, cls === 'sword' ? .07 + .045 * tighten : .025, cls === 'archer' ? -.09 + .17 * tighten : 0));
           this.v.lerp(this.gripAt, k);
           cam.position.addScaledVector(this.gripAt, k);
         }
         cam.lookAt(this.v);
-        cam.rotateZ(lerp(shot.roll, close.bank, k));
+        cam.rotateZ(lerp(shot.roll, close.bank + side * .14 * (1 - tighten), k));
       }
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld();
+      if (b.grip && hand > 0) {
+        const edge = cls === 'sword' ? .244 : cls === 'mage' ? .16 : cls === 'priest' ? .12 : 0;
+        b.grip.localToWorld(this.v.set(0, edge, cls === 'archer' ? .09 : 0)).project(cam);
+        const scale = tall * 1.02 * .5; // panel()의 그림 확대와 클립 좌표를 반영한다.
+        u.sparkAt.value[i].set(side * ux * .25 + (flip ? -1 : 1) * this.v.x * scale * cam.aspect, up * uy * .25 + this.v.y * scale);
+      }
       if (b.tip) b.tip.getWorldPosition(this.v); else this.v.set(0, 1.1, .7);
       this.v.applyMatrix4(cam.matrixWorldInverse);
       const k = cam.projectionMatrix.elements[5] / (2 * Math.max(.2, -this.v.z)), sx = this.v.x * k, sy = this.v.y * k;      // 그림 높이 = 1

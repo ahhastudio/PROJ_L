@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FOUR_STRIKE } from '../../src/spectacle';
 import { fourFinisher } from '../../src/union-cinema';
 import { Vector4 } from 'three';
-import { strikeFocus, strikeRecoil } from '../../src/render/strike-cut';
+import { strikeFocus, strikeRecoil, weaponTime } from '../../src/render/strike-cut';
 import { STRIKE_AT } from '../../src/render/hero-pose';
 import { clip } from '../../src/motion/clip';
 import { releaseSeconds } from '../../src/motion/field';
@@ -19,6 +19,28 @@ describe('4인 컷인 카메라', () => {
     expect(crack).toBeGreaterThan(hit);
     expect(crack - hit).toBeLessThan(1 / 60);
     expect(burst - hit).toBeCloseTo(.4);
+  });
+
+  it('눈매를 당긴 뒤에만 눈에 힘을 주고, 무기 컷으로 넘기면 바로 푼다', () => {
+    expect(strikeFocus(FOUR_STRIKE.gaze - .01, false).focus).toBe(false);
+    expect(strikeFocus(grip - .08, false)).toMatchObject({ focus: true, push: 1, eyes: true });
+    expect(strikeFocus(grip, false)).toMatchObject({ focus: false, eyes: false, hand: 1 });
+    expect(strikeFocus(grip - .08, true).focus).toBe(false);
+  });
+
+  it.each(['sword', 'archer'] as const)('%s 준비 동작을 되감지 않고 3인 마무리로 잇는다', cls => {
+    const c = clip(cls, 'full');
+    let prev = 0;
+    for (let n = 0; n <= 75; n++) {
+      const clock = grip + n / 120;
+      const attack = fourFinisher(cls, clock).attack;
+      const base = releaseSeconds(c, c.start, (attack ?? 0) - STRIKE_AT);
+      const sampled = weaponTime(c, clock, base);
+      if (!n) expect(sampled).not.toBe(base);
+      expect(sampled).toBeGreaterThanOrEqual(prev);
+      if (clock >= hit - .06) expect(sampled).toBe(base);
+      prev = sampled;
+    }
   });
 
   it('금이 갈 때와 파편이 튈 때 각각 반동을 주고, 이후와 연출 완화 모드에서는 멈춘다', () => {
@@ -66,7 +88,7 @@ describe('4인 컷인 카메라', () => {
     const c = clip('sword', 'full');
     const blade = (clock: number) => {
       const t = (fourFinisher('sword', clock).attack ?? 0) - STRIKE_AT;
-      return swordMotion(c, releaseSeconds(c, c.start, t), null);
+      return swordMotion(c, weaponTime(c, clock, releaseSeconds(c, c.start, t)), null);
     };
     expect(blade(grip).held).toBe(1);
     expect(blade(pull).pose.wy[0]).toBeGreaterThan(.8);

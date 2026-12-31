@@ -109,7 +109,7 @@ export class DrawCostume {
     band(1.07,.11,.135,0xffc354);
   }
 
-  update(relative: number, held: number, carry: number) {
+  update(relative: number, held: number, carry: number, glimpse = 0) {
     const k = drawn(relative);
     // 몸의 회전·기울기·눌림을 빼고 두 손 사이의 방향을 구한다.
     this.inverse.copy(this.dock.parent!.matrixWorld).invert();
@@ -130,7 +130,8 @@ export class DrawCostume {
     const across = this.cross.crossVectors(axis,this.up).normalize();
     this.basis.makeBasis(across,axis,this.local.crossVectors(across,axis));
     this.dock.quaternion.setFromRotationMatrix(this.basis);
-    socket.addScaledVector(axis,-T.MathUtils.lerp(depth-.235,.09,k));
+    // 손 클로즈업에서는 날이 조금 드러나도 칼집과 검의 축은 일치한다.
+    socket.addScaledVector(axis,-T.MathUtils.lerp(depth-.235-.14*glimpse,.09,k));
 
     // 칼집에 있을 때만 양손의 실제 각도로 맞춘다. 되감아도 이전 회전이 누적되지 않는다.
     this.grip.quaternion.identity();
@@ -141,7 +142,7 @@ export class DrawCostume {
       this.grip.quaternion.slerp(this.neutral,k);
     }
     // 칼집에서 드러난 부분만 그린다. 손잡이와 칼자루의 위치는 그대로 유지한다.
-    const exposed = T.MathUtils.smoothstep(k,.48,1);
+    const exposed = T.MathUtils.lerp(.16*glimpse,1,T.MathUtils.smoothstep(k,.48,1));
     this.blade.visible = exposed > 0;
     this.blade.scale.y = Math.max(.001,exposed);
     this.blade.position.y = .165*(1-exposed);

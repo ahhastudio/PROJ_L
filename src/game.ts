@@ -2561,6 +2561,7 @@ export class Game {
     this.struckAt = now;
     if (now < 0) return;
     const passed = (at: number): boolean => was < at && now >= at;
+    if (passed(FOUR_STRIKE.grip - .025)) this.audio.play('slice', .26, 1.55);
     if (passed(FOUR_STRIKE.pull)) this.audio.play('rush', .38, 1.55);
     if (passed(FOUR_STRIKE.hit)) { for (const c of CLASS_ORDER) this.audio.play(c, .42); this.audio.play('pulse', .5, .9); }
     if (passed(FOUR_STRIKE.crack)) { this.audio.play('wardCrack', .75, .9); this.rig.shake(.8); }
