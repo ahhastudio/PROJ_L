@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FOUR_STRIKE } from '../../src/spectacle';
 import { fourFinisher } from '../../src/union-cinema';
-import { strikeFocus } from '../../src/render/strike-cut';
+import { Vector4 } from 'three';
+import { strikeFocus, strikeRecoil } from '../../src/render/strike-cut';
 import { STRIKE_AT } from '../../src/render/hero-pose';
 import { clip } from '../../src/motion/clip';
 import { releaseSeconds } from '../../src/motion/field';
@@ -9,6 +10,29 @@ import { swordMotion } from '../../src/motion/draw';
 
 describe('4인 컷인 카메라', () => {
   const { grip, pull, hit, crack, gathered, burst } = FOUR_STRIKE;
+
+  it('눈과 손의 최대 배율을 유지하고 타격 직후 금이 간다', () => {
+    expect(grip - FOUR_STRIKE.gaze).toBeCloseTo(.125);
+    expect(pull - FOUR_STRIKE.tight).toBeCloseTo(.1);
+    expect(strikeFocus(grip - .12, false)).toMatchObject({ push: 1, eyes: true });
+    expect(strikeFocus(pull - .09, false)).toMatchObject({ tighten: 1, hand: 1 });
+    expect(crack).toBeGreaterThan(hit);
+    expect(crack - hit).toBeLessThan(1 / 60);
+    expect(burst - hit).toBeCloseTo(.4);
+  });
+
+  it('금이 갈 때와 파편이 튈 때 각각 반동을 주고, 이후와 연출 완화 모드에서는 멈춘다', () => {
+    const recoil = (age: number, open = -1, calm = false) => strikeRecoil(new Vector4(), age, open, calm);
+    expect(recoil(hit).length()).toBe(0);
+    expect(recoil(crack).x).toBeGreaterThan(0);
+    expect(recoil(crack + .03).x).toBeLessThan(0);
+    expect(recoil(burst - .01).length()).toBe(0);
+    expect(recoil(burst + .15, 0).length()).toBeGreaterThan(recoil(crack).length());
+    expect(recoil(burst + .27, .12).length()).toBeLessThan(.02);
+    expect(recoil(burst + .4, .25).length()).toBe(0);
+    expect(recoil(burst, 0, true).length()).toBe(0);
+    expect(recoil(crack, -1, true).length()).toBe(0);
+  });
 
   it.each([30, 60, 120])('%i fps에서도 눈매, 손, 공격 순으로 한 번만 전환한다', hz => {
     let eyes = 0, close = 0, moving = 0, wide = 0, lastHand = 1;

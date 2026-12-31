@@ -40,13 +40,24 @@ const GRIP: Record<ClassId, { yaw: number; bank: number; rise: number }> = {
 };
 
 export function strikeFocus(clock: number, calm: boolean) {
-  const { grip, pull, hit } = FOUR_STRIKE;
+  const { gaze, grip, tight, pull, hit } = FOUR_STRIKE;
   return {
-    push: THREE.MathUtils.smoothstep(clock, 0, grip - .025),
+    push: THREE.MathUtils.smoothstep(clock, 0, gaze),
     eyes: !calm && clock < grip,
-    tighten: THREE.MathUtils.smoothstep(clock, grip, pull),
+    tighten: THREE.MathUtils.smoothstep(clock, grip, tight),
     hand: calm || clock < grip ? 0 : 1 - THREE.MathUtils.smoothstep(clock, pull, hit - .035),
   };
+}
+
+// 타격과 파편이 튀는 순간에만 화면 전체를 밀었다 되돌린다. 뒤 장면을 기다리는 동안에는 감쇠한다.
+export function strikeRecoil(out: THREE.Vector4, clock: number, opening: number, calm: boolean) {
+  const burst = clock - FOUR_STRIKE.burst;
+  const t = burst < 0 ? clock - FOUR_STRIKE.crack : opening < 0 ? burst : opening;
+  if (calm || t < 0 || t >= .24) return out.set(0, 0, 0, 0);
+  const strength = burst < 0 ? .68 : opening < 0 ? .52 : 1;
+  const weight = strength * Math.exp(-t * 13) * (1 - THREE.MathUtils.smoothstep(t, .15, .24));
+  return out.set(.027 * Math.cos(105 * t), .019 * Math.sin(132 * t - .9),
+    .018 * Math.cos(83 * t), .054).multiplyScalar(weight);
 }
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -65,6 +76,7 @@ uniform float open_age;
 uniform float gathered;
 uniform float burst_at;
 uniform float gain;
+uniform vec4 recoil;
 uniform vec3 dye[4];
 // 칸마다 무기 끝(xy), 공격하는 때, 줄기의 굵기
 uniform vec4 tip[4];
@@ -140,10 +152,10 @@ vec2 wound(int i) { return tip[i].xy * vec2(.86, .9); }
 vec4 streams(vec2 p) {
   vec4 acc = vec4(0.);
   for (int i = 0; i < 4; i++) {
-    float since = at - gathered + .24 - .015 * float(i);
-    if (since <= .02) continue;
-    float head = clamp(since / .175, 0., 1.); head = head * head * (3. - 2. * head);
-    float tail = smoothstep(gathered - .02, gathered + .1, at);
+    float since = at - ${FOUR_STRIKE.crack} - .018 - .011 * float(i);
+    if (since <= 0.) continue;
+    float head = clamp(since / .135, 0., 1.); head = head * head * (3. - 2. * head);
+    float tail = smoothstep(gathered - .012, gathered + .075, at);
     if (tail >= .999) continue;
     vec2 a = wound(i), b = a * .5 + vec2(-a.y, a.x) * .5, was = a; float best = 9., where = 0.;
     for (int n = 1; n <= 18; n++) {
@@ -214,16 +226,15 @@ vec2 slipped(int i, int n, float since) {
 }
 // 제 공격에 깨진 칸: 조각마다 그림이 어긋나고, 틈으로 뒤의 빛이 샌다
 vec3 broken(vec2 p) {
-  int i = slot_of(p); float since = at - ${FOUR_STRIKE.crack}, hush = smoothstep(gathered - .1, gathered + .04, at), swell = smoothstep(gathered, burst_at, at);
-  if (since > 0.) p += vec2(sin(at * 231.), cos(at * 193.)) * .012 * exp(-since / .07) * gain;
+  int i = slot_of(p); float since = at - ${FOUR_STRIKE.crack}, hush = smoothstep(gathered - .056, gathered + .03, at), swell = smoothstep(gathered, burst_at, at);
   vec2 w0 = wound(i), v = p - w0;
   if (since <= 0.) return frame(panel(i, p), p);
   int who = kind(i);
   vec2 bent = who == 1 || who == 2 ? v + .006 * (abs(fract(v.yx * 9. + .3) - .5) - .25) * 4. : v;
   int n = nearest(i, bent); float k = mixed(n + 205 + 40 * who), e = border(i, bent, n);
   // 검은 벤 쪽으로, 나머지는 맞은 자리에서 바깥으로 번진다
-  float reach = (1. - exp(-since / .045)) * 1.25, far = who == 0 ? (dot(v, CUT) + .5) * .8 : length(v);
-  float near = 1. - smoothstep(reach - .12, reach, far), fresh = exp(-since / .08);
+  float reach = (1. - exp(-since / .026)) * 1.25, far = who == 0 ? (dot(v, CUT) + .5) * .8 : length(v);
+  float near = 1. - smoothstep(reach - .12, reach, far), fresh = exp(-since / .058);
   vec3 c = panel(i, p + slipped(i, n, since) * near);
   c = c * (1. + near * (k - .5) * .5) + near * .1 * step(.75, k);
   c = mix(c, mix(INK, dye[i], .1) + dot(c, vec3(.3, .5, .2)) * .13 * mix(vec3(1.), dye[i], .5), .9 * hush);
@@ -261,11 +272,10 @@ void main() {
     gl_FragColor = vec4(mix(eyePanels(p), HOT, gain * exp(-at / .03) * .9), 1.);
     return;
   }
+  // 네 칸, 금, 빛줄기, 날리는 파편에 같은 이동·회전·확대를 준다.
+  p = (p + recoil.xy + vec2(-p.y, p.x) * recoil.z) / (1. + recoil.w);
   if (burst_age < 0.) {
-    float jolt = 1.6 * smoothstep(gathered, burst_at, at), met = at - gathered + .08;
-    for (int i = 0; i < 4; i++) { float s = at - tip[i].z; if (s > 0.) jolt += .6 * exp(-s / .05); }
-    if (met > 0.) jolt += 2. * exp(-met / .06);
-    p += vec2(sin(at * 211.), cos(at * 173.)) * .006 * jolt * gain;
+    float met = at - gathered + .052;
     vec3 c = broken(p);
     vec4 s = streams(p); c = c * (1. - s.a) + s.rgb;
     vec4 k = star(p, met, .15 + .1 * smoothstep(gathered, burst_at, at), 3., HOT); c = c * (1. - k.a) + k.rgb;
@@ -274,11 +284,12 @@ void main() {
   } else {
     vec4 acc = vec4(0.);
     float o = max(0., open_age), white = exp(-max(0., burst_age - .02) / .07) * mix(.4, .9, gain);
+    float travel = o + .052 * gain * (1. - exp(-o / .055));
     // 칸마다 깨진 자리의 조각부터 튕겨 나온다. 뒤의 것이 밀고 나오는 만큼 커지며 돈다
     for (int i = 0; i < 4; i++) {
       vec2 w0 = wound(i); int who = kind(i);
       for (int n = SHARDS - 1; n >= 0; n--) {
-        vec2 s = site(i, n), way = normalize(s + w0 * .35); float k = mixed(n + 205 + 40 * who), wait = length(s) * .22, go = max(0., o - wait), push = min(burst_age, .2) * .1;
+        vec2 s = site(i, n), way = normalize(s + w0 * .35); float k = mixed(n + 205 + 40 * who), wait = length(s) * .16, go = max(0., travel - wait), push = min(burst_age, .15) * .16;
         if (who == 0) way = normalize(way + CUT * (n % 2 == 0 ? 1. : -1.) * .8);
         float far = push + go * (.7 + 1. * k) + go * go * 4.5, grow = 1. + push * .3 + go * (.8 + 2.4 * k), spin = (k - .5) * 9. * go;
         vec2 v = (p - w0 - s - way * far) / grow; float cs = cos(spin), sn = sin(spin);
@@ -343,6 +354,7 @@ export class StrikeCut {
     uniforms: {
       slot0: { value: null }, slot1: { value: null }, slot2: { value: null }, slot3: { value: null },
       res: { value: new THREE.Vector2(1280, 720) }, at: { value: 0 }, eyes: { value: false }, burst_age: { value: -1 }, open_age: { value: -1 },
+      recoil: { value: new THREE.Vector4() },
       gathered: { value: FOUR_STRIKE.gathered }, burst_at: { value: FOUR_STRIKE.burst }, gain: { value: 1 },
       dye: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }, tip: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
       joint: { value: new THREE.Vector2(.075, -.045) }, mirror: { value: new THREE.Vector4() }, who_at: { value: new THREE.Vector4(0, 1, 2, 3) },
@@ -370,6 +382,7 @@ export class StrikeCut {
 
   /** 화면을 모두 덮고 있어 뒤를 그리지 않아도 된다 */
   get covers(): boolean { return this.on && this.t >= 0 && this.t < FOUR_STRIKE.burst && this.posed; }
+  get launching(): boolean { return this.showing && !this.calm; }
   get showing(): boolean { return this.on && this.t >= 0 && this.posed; }
 
   /** 네 영웅의 무대를 세운다. 모델이 준비되지 않았으면 false */
@@ -428,7 +441,7 @@ export class StrikeCut {
    * age: 함께 쏘기 시작한 뒤 흐른 초(아직이거나 컷인이 끝났으면 음수), active: 컷인이 도는가,
    * ready: 뒤의 장면(신수나 비행)이 이어받을 수 있나, calm: 번쩍임을 줄인다.
    */
-  update(dt: number, age: number, active: boolean, ready: boolean, calm: boolean): void {
+  update(dt: number, age: number, active: boolean, ready: boolean, calm: boolean, shake = 1): void {
     if (!this.on) return;
     if (active) this.t = age;
     else if (this.t >= 0) this.t = Math.max(FOUR_STRIKE.burst, this.t + dt);      // 건너뛰면 곧바로 깨진다
@@ -440,6 +453,7 @@ export class StrikeCut {
     u.at.value = Math.min(this.t, FOUR_STRIKE.burst);
     u.burst_age.value = burst < 0 ? -1 : burst;
     u.open_age.value = this.open;
+    strikeRecoil(u.recoil.value, this.t, this.open, calm).multiplyScalar(shake);
     this.calm = calm;
     u.gain.value = calm ? .3 : 1;
   }

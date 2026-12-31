@@ -100,6 +100,7 @@ export class CameraRig {
   /** 기술 뒤로 물러난 거리(m) */
   private followBack = 0;
   private followSpan = 0;
+  private launchAge = -1;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
   focusX = 0;
@@ -239,7 +240,8 @@ export class CameraRig {
   }
 
   /** 기술 (wx, wy)의 뒤에서 bearing 방향으로 부드럽게 따라간다. speed(m/s)가 빠를수록 물러나 위에서 본다(chase.ts). h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
-  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0): void {
+  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0, launchAge = -1): void {
+    this.launchAge = launchAge;
     this.followSpan = span;
     const cat = this.mode === 'cat', carry = movingShot && (cat || this.mode === 'static');
     const overhead = this.mode === 'yard' && (this.view >= VIEW_FREE || this.free);
@@ -610,6 +612,18 @@ export class CameraRig {
       this.eye.copy(eye);
       this.look.copy(look);
       this.fov = fov;
+    }
+    // 네 칸을 뚫은 선두가 렌즈를 덮을 때 바로 후방 추적으로 잇는다.
+    // 추적 위치는 위에서 계속 갱신해, 컷이 바뀔 때 카메라가 시작점에서 다시 출발하지 않는다.
+    if (this.mode === 'follow' && this.launchAge >= 0 && this.launchAge < .36) {
+      const t = this.launchAge / .36;
+      const ahead = 33 - 17 * t - 14 * t * t;
+      const side = 3.5 * (1 - t) + .38;
+      const h = this.followH - this.aimHeight;
+      simToWorld(tx + fx * ahead + rx * side, ty + fy * ahead + ry * side, this.eye, 1.6 + 1.55 * t * t + h);
+      simToWorld(tx, ty, this.look, 3.65 + h);
+      this.fov = lens(48 + 18 * t * t, aspect);
+      roll = (6 - 12 * t) * DEG;
     }
     this.roll = roll;
   }

@@ -19,7 +19,7 @@ export class ChaseTiming {
     if (!this.launchHeld && cut >= 0 && cut < HOLD_AT && cut + dt >= HOLD_AT) {
       this.launchHeld = true;
       this.quiet = true;
-      this.remaining = .12;
+      this.remaining = .04;
       return HOLD_AT - cut;
     }
     if (!this.impactHeld && hit > 0) {

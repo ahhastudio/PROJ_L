@@ -10,8 +10,8 @@ describe('4인 합동기 나선 추적 시안', () => {
     expect(held).toBeGreaterThan(FOUR_STRIKE.gathered);
     expect(held).toBeLessThan(FOUR_STRIKE.burst);
     expect(clock.quiet).toBe(true);
-    expect(clock.advance(.08, held, -1)).toBe(0);
-    expect(clock.advance(.06, held, -1)).toBeCloseTo(.02);
+    expect(clock.advance(.02, held, -1)).toBe(0);
+    expect(clock.advance(.04, held, -1)).toBeCloseTo(.02);
     expect(clock.quiet).toBe(false);
     expect(clock.advance(.06, held + .02, -1)).toBe(.06);
   });

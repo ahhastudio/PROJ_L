@@ -78,6 +78,34 @@ describe('마당과 추적 카메라', () => {
     }
   });
 
+  it.each([16 / 9, 9 / 19.5])('파편 뒤에서 광선이 정면으로 다가오고 후방 추적에 한 번에 이어진다 (%f)', aspect => {
+    const { rig, camera } = scene(aspect);
+    const rear = scene(aspect);
+    rig.drama = rear.rig.drama = 1;
+    let distance = Infinity;
+    for (let i = 0; i < 48; i++) {
+      const t = i / 60, y = 90 * t;
+      rig.follow(0, y, 0, 1 / 60, 1.2, 90, true, 0, t);
+      rear.rig.follow(0, y, 0, 1 / 60, 1.2, 90, true);
+      rig.update(1 / 60);
+      rear.rig.update(1 / 60);
+      const beam = new Vector3(0, 3.65, rig.focusY - y);
+      if (i <= 21) {
+        expect(camera.position.z).toBeLessThan(beam.z);
+        expect(camera.position.distanceTo(beam)).toBeLessThan(distance);
+        distance = camera.position.distanceTo(beam);
+        camera.updateMatrixWorld();
+        beam.project(camera);
+        expect(Math.max(Math.abs(beam.x), Math.abs(beam.y))).toBeLessThan(.01);
+      } else {
+        expect(camera.position.z).toBeGreaterThan(beam.z);
+        expect(camera.position).toEqual(rear.camera.position);
+        expect(camera.quaternion.toArray()).toEqual(rear.camera.quaternion.toArray());
+        expect(camera.fov).toBe(rear.camera.fov);
+      }
+    }
+  });
+
   it.each([16 / 9, 9 / 19.5])('나선 추적은 광선을 놓치지 않고 위를 돌아 반대편으로 내려온다 (%f)', aspect => {
     const { rig, camera } = scene(aspect);
     rig.drama = 1;

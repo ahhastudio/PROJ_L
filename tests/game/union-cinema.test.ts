@@ -379,6 +379,9 @@ describe('4인 동시 공격', () => {
       expect(frame.face).toBe(releaseFace(strike + offset, strike));
     }
     expect(fourFinisher(cls, FOUR_STRIKE.hit).attack).toBeCloseTo(STRIKE_AT);
-    expect(fourFinisher(cls, FOUR_STRIKE.burst).attack).toBeCloseTo(finishPose(kind, strike + finishAfter(kind)));
+    // 화면이 일찍 깨져도 3인 공격을 빨리 감거나 마지막 자세로 건너뛰지 않는다.
+    const visible = FOUR_STRIKE.burst - FOUR_STRIKE.hit;
+    expect(fourFinisher(cls, FOUR_STRIKE.burst).attack).toBeCloseTo(finishPose(kind, strike + Math.min(visible, finishAfter(kind))));
+    expect(fourFinisher(cls, FOUR_STRIKE.hit + finishAfter(kind) + .1).attack).toBeCloseTo(finishPose(kind, strike + finishAfter(kind)));
   });
 });

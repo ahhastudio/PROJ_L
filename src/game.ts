@@ -2564,7 +2564,7 @@ export class Game {
     if (passed(FOUR_STRIKE.pull)) this.audio.play('rush', .38, 1.55);
     if (passed(FOUR_STRIKE.hit)) { for (const c of CLASS_ORDER) this.audio.play(c, .42); this.audio.play('pulse', .5, .9); }
     if (passed(FOUR_STRIKE.crack)) { this.audio.play('wardCrack', .75, .9); this.rig.shake(.8); }
-    if (passed(FOUR_STRIKE.gathered - .12)) this.audio.play('lightSwallow', .5, 1.3);
+    if (passed(FOUR_STRIKE.gathered - .08)) this.audio.play('lightSwallow', .5, 1.3);
     if (passed(FOUR_STRIKE.burst - .02)) { this.audio.play('blast', .7, .7); this.audio.play('wardShatter', .75, 1); this.rig.shake(1); }
   }
 
@@ -3534,7 +3534,9 @@ export class Game {
     // 다 날고 터지면 어느 각도로 쏘았든 눈높이에서 하늘을 등지고 본다
     this.rig.climb = !r.launch.sky ? r.sim.projectiles[0] ? r.sim.projectiles[0].slope : 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
     if (this.opts.chase) this.rig.followArc = this.opts.chase.orbit(r.flown);
-    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union);
+    const launch = this.joint && r === this.run && !r.launch.sky && !r.sim.finished && this.spectacle.strike.launching;
+    this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt,
+      r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union, 0, launch ? r.flown : -1);
   }
 
   private leadTo(r: RunState, p: Projectile, d: number, x: number): void {
