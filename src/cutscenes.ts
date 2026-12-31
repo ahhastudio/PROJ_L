@@ -42,7 +42,7 @@ const skies = [
 ] as const;
 const comparison = [
   { id: 'four_flyby', name: '4인 합동기 · 후방 추적', compare: 'four_compare', filmOnly: true },
-  { id: 'four_compare', name: '위 · 기존 연출 / 아래 · 후방 추적', compare: 'four_flyby', filmOnly: true },
+  { id: 'four_compare', name: '위 · 기존 속도 / 아래 · 발사 가속', compare: 'four_flyby', filmOnly: true },
   { id: 'four_base', name: '4인 합동기 · 기존 연출', compare: 'four_chase' },
   { id: 'four_chase', name: '4인 합동기 · 나선 추적', compare: 'four_base' },
 ] as const;
