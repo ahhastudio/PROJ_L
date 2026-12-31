@@ -2561,8 +2561,9 @@ export class Game {
     this.struckAt = now;
     if (now < 0) return;
     const passed = (at: number): boolean => was < at && now >= at;
+    if (passed(FOUR_STRIKE.pull)) this.audio.play('rush', .38, 1.55);
     if (passed(FOUR_STRIKE.hit)) { for (const c of CLASS_ORDER) this.audio.play(c, .42); this.audio.play('pulse', .5, .9); }
-    if (passed(FOUR_STRIKE.hit + .03)) { this.audio.play('wardCrack', .75, .9); this.rig.shake(.8); }
+    if (passed(FOUR_STRIKE.crack)) { this.audio.play('wardCrack', .75, .9); this.rig.shake(.8); }
     if (passed(FOUR_STRIKE.gathered - .12)) this.audio.play('lightSwallow', .5, 1.3);
     if (passed(FOUR_STRIKE.burst - .02)) { this.audio.play('blast', .7, .7); this.audio.play('wardShatter', .75, 1); this.rig.shake(1); }
   }
