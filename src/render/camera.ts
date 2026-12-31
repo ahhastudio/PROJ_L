@@ -34,6 +34,7 @@ const ZOOM_RATE = 30;
 const WHEEL_RATE = 16;
 const GROUP_RATE = 5;                // 1/초, 동료가 모이고 흩어질 때 구도가 따라가는 빠르기
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
+export const FLYBY_SECONDS = .6;
 const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
 /** 가로 화각의 한계(도): 서서 볼 때와 빠르게 쫓을 때. */
 const MAX_ACROSS = 86;
@@ -82,7 +83,13 @@ export const VIEW_NEAR = -.375, VIEW_FAR = 2.2, VIEW_FREE = .5;
 /** 내려다보는 거리(m): 떠오르기 시작할 때, 탑뷰, 가장 넓은 탑뷰 */
 const TOP_NEAR = 8, TOP_AT = 44, TOP_FAR = 150;
 
+/** 추적 거리 기준의 카메라 위치, 기울기(rad), 추가 화각(도). */
+export interface FollowArc {
+  weight: number; distance: number; back: number; side: number; rise: number; roll: number; kick: number;
+}
+
 export class CameraRig {
+  followArc?: FollowArc;
   private readonly stage: Stage;
   private readonly tanYard: number;
   private readonly tanZoomed: number;
@@ -94,6 +101,7 @@ export class CameraRig {
   /** 기술 뒤로 물러난 거리(m) */
   private followBack = 0;
   private followSpan = 0;
+  private launchAge = -1;
   private mode: Mode = 'yard';
   /** 세계를 그릴 초점(sim 세계 좌표). World.update에 넘긴다. */
   focusX = 0;
@@ -233,7 +241,8 @@ export class CameraRig {
   }
 
   /** 기술 (wx, wy)의 뒤에서 bearing 방향으로 부드럽게 따라간다. speed(m/s)가 빠를수록 물러나 위에서 본다(chase.ts). h: 기술 높이(m, 기본 발사 높이) — 높낮이 그대로 따라 오르내린다. */
-  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0): void {
+  follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0, launchAge = -1): void {
+    this.launchAge = launchAge;
     this.followSpan = span;
     const cat = this.mode === 'cat', carry = movingShot && (cat || this.mode === 'static');
     const overhead = this.mode === 'yard' && (this.view >= VIEW_FREE || this.free);
@@ -545,12 +554,26 @@ export class CameraRig {
       // 좌우로 크게 움직이는 것(달리는 집고양이)이 잘리지 않게 그 폭만큼은 물러난다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
       this.followBack = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
-      const back = this.followBack * (1 + .16 * impact);
-      const off = d * back * team.side / team.back, ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
-      const up = lerp(c.up, team.up, d) + back * .055 * impact;
-      const recenter = off * ahead / back * Math.min(1, portrait * 1.8);
+      const arc = this.followArc;
+      const distance = this.followBack * (1 + .16 * impact) * (arc?.distance ?? 1);
+      let back = distance, off = d * back * team.side / team.back;
+      let up = lerp(c.up, team.up, d) + back * .055 * impact;
+      const ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
+      let recenter = off * ahead / back * Math.min(1, portrait * 1.8);
+      let lookY = lerp(c.lookY, team.lookY, d);
+      if (arc) {
+        const k = arc.weight, slope = ahead / arc.back;
+        back = lerp(back, distance * arc.back, k);
+        off = lerp(off, distance * arc.side, k);
+        up += distance * arc.rise * k;
+        // 눈이 옆으로 돌고 위로 솟는 만큼 반대편을 바라봐 광선 머리를 화면 안에 붙잡는다.
+        recenter = lerp(recenter, arc.side * slope * (aspect < 1 ? .96 : .68), k);
+        lookY -= arc.rise * slope * k;
+        roll = lerp(roll, arc.roll, k);
+        fov += arc.kick;
+      }
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
-      simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lerp(c.lookY, team.lookY, d) + lift + ahead * this.climb);
+      simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lookY + lift + ahead * this.climb);
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);
@@ -590,6 +613,28 @@ export class CameraRig {
       this.eye.copy(eye);
       this.look.copy(look);
       this.fov = fov;
+    }
+    // 파편을 뚫고 나온 광선의 옆을 스친다. 선두 기준으로 반경과 방위각을 따로 바꿔
+    // 시점이 광선 안을 관통하지 않게 하고, 매 프레임 계산한 후방 추적 궤도에 합류한다.
+    if (this.mode === 'follow' && this.launchAge >= 0 && this.launchAge < FLYBY_SECONDS) {
+      const t = this.launchAge, step = THREE.MathUtils.smoothstep;
+      const pass = step(t, 0, .39), turn = step(t, .18, .59), settle = step(t, .405, FLYBY_SECONDS);
+      const x = this.eye.x - tx, z = this.eye.z + ty;
+      const rear = Math.atan2(x * rx - z * ry, z * fy - x * fx);
+      const angle = lerp(Math.PI - .11 - .13 * pass, rear, turn);
+      const near = 5.6 + 27.6 * Math.pow(Math.max(0, 1 - t / .39), 1.4);
+      const radius = lerp(near, Math.hypot(x, z), settle);
+      const ahead = -radius * Math.cos(angle), side = radius * Math.sin(angle);
+      const h = this.followH - this.aimHeight;
+      const up = lerp(1.6 + h + 1.45 * pass, this.eye.y, settle);
+      // 후방 추적 카메라의 긴 시선 벡터가 회전을 미리 잡아당기지 않도록 단위 방향끼리 섞는다.
+      const rearRay = this.v.subVectors(this.look, this.eye).normalize();
+      simToWorld(tx + fx * ahead + rx * side, ty + fy * ahead + ry * side, this.eye, up);
+      const lag = .62 * Math.sin(Math.PI * turn);
+      simToWorld(tx - fx * lag, ty - fy * lag, this.look, 3.65 + h);
+      this.look.sub(this.eye).normalize().lerp(rearRay, step(t, .46, FLYBY_SECONDS)).normalize().add(this.eye);
+      this.fov = lerp(lens(48 + 23 * pass, aspect), this.fov, settle);
+      roll = lerp((6 - 14 * pass - 5 * Math.sin(Math.PI * turn)) * DEG, roll, settle);
     }
     this.roll = roll;
   }

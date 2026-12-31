@@ -6,6 +6,12 @@ import { BowCostume, bowMotion } from './bow';
 import { DrawCostume, swordMotion } from './draw';
 import { mix } from './pose';
 
+// 충전 자세에서 실제 공격 궤적에 합류하는 시각. 3인 마무리와 4분할에서 같은 동작을 쓴다.
+export function releaseSeconds(c: Clip, start: number, t: number) {
+  const k = MathUtils.smoothstep(t, -STRIKE_AT, c.cls === 'sword' ? -.1 : -.035);
+  return MathUtils.lerp(start, c.strike + t, k);
+}
+
 // 미리보기의 시간축에 실제 걸음, 입력, 동료의 발사 예고를 대응시킨다.
 // 준비가 끝난 자동공격은 발사부터, 수동 공격은 발사 직전 동작부터 시작한다.
 export class FieldMotion {
@@ -75,8 +81,7 @@ export class FieldMotion {
     const c = this.release ?? prep;
     let seconds = this.release ? c.strike + this.t : ready;
     if (this.release === this.full && this.t < 0) {
-      const k = MathUtils.smoothstep(this.t,-STRIKE_AT,this.sword ? -.1 : -.035);
-      seconds = MathUtils.lerp(this.start,seconds,k);
+      seconds = releaseSeconds(c, this.start, this.t);
     }
     const walk = actor.walkSample?.(dt);
     // 연사 중에는 팔을 끝까지 내리지 않고 다음 준비 자세로 이어 간다.

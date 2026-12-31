@@ -239,8 +239,10 @@ void main() {
  *  주소의 ?msaa=0 / ?msaa=1로 강제할 수 있다. 휴대폰은 화면이 촘촘해 계단이 거의 보이지 않는다. */
 function inkSamples(): number {
   if (typeof location === 'undefined') return 4;
-  const forced = new URLSearchParams(location.search).get('msaa');
+  const params = new URLSearchParams(location.search);
+  const forced = params.get('msaa');
   if (forced !== null) return forced === '0' ? 0 : 4;
+  if (params.has('scene') && !params.has('shot')) return 0;
   return typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 ? 0 : 4;
 }
 

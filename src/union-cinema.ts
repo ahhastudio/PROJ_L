@@ -1,7 +1,7 @@
 // 합동기의 세계 안 연출(순수 계산): 발동 → (얼굴 컷인) → 발사 → 비행(그대로) → 명중.
 // 카메라 자리는 모두 기준점에서 발사 방향으로 잰 거리(m)다. 비행 속도와 추적 카메라에는 손대지 않는다.
 import type { ClassId, SpectacleTuning } from './sim/types';
-import { DUO_THRUST, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, cutActTime } from './spectacle';
+import { DUO_THRUST, FOUR_STRIKE, SQUAD_CUT, TRIO_FINISH, TRIO_STRIKES, cutActTime } from './spectacle';
 import { STRIKE_AT } from './render/hero-pose';
 
 /** 기준점에서 앞(ahead)·오른쪽(right)·위(up)의 눈, 바라보는 점, 세로 화각(도), 화면 기울기(라디안). */
@@ -29,7 +29,7 @@ export const IGNITE_DIVE = .76;
 export const IGNITE_GLARE = .925;
 
 /** 전투 표정: 노려보기(이를 악문다), 포효. 입은 발동부터 줄곧 다물고 있다가 마지막 한 방에서 한 번만 벌린다. */
-export type BattlePose = 'glare' | 'roar';
+export type BattlePose = 'glare' | 'focus' | 'roar';
 /** 발사: 노려보며 달려들다 무기를 휘두르기 직전(칼은 슬로모션이 시작될 때)부터 포효한다. */
 export const releaseFace = (t: number, strike: number): BattlePose => (t < strike - .05 ? 'glare' : 'roar');
 
@@ -72,7 +72,8 @@ export const RELEASE_LEAD = .3;
  */
 export type Assault = 'beam' | 'blade' | 'arrow' | 'orb';
 export type Finisher = Exclude<Assault, 'beam'>;
-export const assaultOf = (lead: ClassId, count: number): Assault => (count === 2 ? 'beam' : lead === 'sword' ? 'blade' : lead === 'archer' ? 'arrow' : 'orb');
+const finisherOf = (lead: ClassId): Finisher => lead === 'sword' ? 'blade' : lead === 'archer' ? 'arrow' : 'orb';
+export const assaultOf = (lead: ClassId, count: number): Assault => count === 2 ? 'beam' : finisherOf(lead);
 /** 2인이 손바닥을 끝까지 내지르는 때(발사 박자의 초). 앞뒤로 선 얼굴 컷인 속에서 그대로 쏘므로 준비 동작이 따로 없다. */
 export const BEAM_AT = .05;
 /** 2인의 얼굴 컷인 가운데 발사 박자와 겹치는 마지막 부분(초): 내지르고, 빛이 화면을 삼키고, 비행으로 넘어갈 때까지. */
@@ -132,6 +133,17 @@ export function releaseShot(assault: Finisher, t: number, strike: number, center
   return {
     ahead: Math.cos(angle) * dist, right: focus + Math.sin(angle) * dist, up: at(2),
     lookAhead: 0, lookRight: focus, lookUp: at(3), fov: mix(at(4), close[1], near), roll: mix(from[5] * side, to[5], rush) * (1 + .9 * blow),
+  };
+}
+
+/** 4분할에서는 네 명이 각자 3인 마무리의 주인공이다. 타격 시각을 맞추고, 끝난 동작은 마지막 자세에서 멈춘다. */
+export function fourFinisher(cls: ClassId, age: number) {
+  const kind = finisherOf(cls), strike = TRIO_FINISH[kind].strike;
+  const t = Math.min(endOf(kind), strike + (age - FOUR_STRIKE.hit));
+  return {
+    attack: t < 0 ? null : finishPose(kind, t),
+    face: releaseFace(t, strike),
+    shot: releaseShot(kind, t, strike, 0, 0, 1.6),
   };
 }
 

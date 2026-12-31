@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Group, PerspectiveCamera, Vector3 } from 'three';
-import { CameraRig, VIEW_FAR, VIEW_FREE } from '../../src/render/camera';
+import { spiralArc } from '../../src/chase-preview';
+import { CameraRig, FLYBY_SECONDS, VIEW_FAR, VIEW_FREE } from '../../src/render/camera';
 import { LandmarkMarkers } from '../../src/render/landmarks';
 import type { Stage } from '../../src/render/scene';
 import { GAME_DATA } from '../../src/sim/data';
@@ -73,6 +74,71 @@ describe('마당과 추적 카메라', () => {
         // 큰 각도에서는 발사 순간 컷 한 번만 허용한다.
         if (i > 1 || yaw === 0) expect(camera.quaternion.angleTo(q)).toBeLessThan(.12);
         q.copy(camera.quaternion);
+      }
+    }
+  });
+
+  it.each([16 / 9, 9 / 19.5])('광선 옆으로 돌아 렌즈를 통과하지 않고 후방 추적에 합류한다 (%f)', aspect => {
+    for (const hz of [30, 60, 120]) {
+      const { rig, camera } = scene(aspect), rear = scene(aspect);
+      rig.drama = rear.rig.drama = 1;
+      const prev = camera.quaternion.clone();
+      let crossed = 0, wasAhead = true;
+      for (let i = 0; i < .72 * hz; i++) {
+        const t = i / hz, y = 90 * t;
+        rig.follow(0, y, 0, 1 / hz, 1.2, 90, true, 0, t);
+        rear.rig.follow(0, y, 0, 1 / hz, 1.2, 90, true);
+        rig.update(1 / hz);
+        rear.rig.update(1 / hz);
+        const beam = new Vector3(0, 3.65, rig.focusY - y);
+        const ahead = camera.position.z < beam.z;
+        if (ahead !== wasAhead) crossed++;
+        wasAhead = ahead;
+        if (i) expect(camera.quaternion.angleTo(prev)).toBeLessThan(16 / hz);
+        prev.copy(camera.quaternion);
+        if (t < FLYBY_SECONDS) {
+          expect(camera.position.distanceTo(beam)).toBeGreaterThan(5);
+          if (t < .3) expect(ahead).toBe(true);
+          camera.updateMatrixWorld();
+          beam.project(camera);
+          expect(Math.max(Math.abs(beam.x), Math.abs(beam.y))).toBeLessThan(.65);
+        } else {
+          expect(ahead).toBe(false);
+          expect(camera.position).toEqual(rear.camera.position);
+          expect(camera.quaternion.toArray()).toEqual(rear.camera.quaternion.toArray());
+          expect(camera.fov).toBe(rear.camera.fov);
+        }
+      }
+      expect(crossed).toBe(1);
+    }
+  });
+
+  it.each([16 / 9, 9 / 19.5])('나선 추적은 광선을 놓치지 않고 위를 돌아 반대편으로 내려온다 (%f)', aspect => {
+    const { rig, camera } = scene(aspect);
+    rig.drama = 1;
+    const turn = camera.quaternion.clone();
+    const beam = new Vector3();
+    for (let i = 1; i <= 240; i++) {
+      const t = i / 60, y = 900 * t;
+      rig.followArc = spiralArc(t);
+      rig.follow(0, y, 0, 1 / 60, 6, 900, true);
+      rig.update(1 / 60);
+      if (t < .4) { turn.copy(camera.quaternion); continue; }
+      camera.updateMatrixWorld();
+      beam.set(0, 6, rig.focusY - y);
+      expect(camera.position.z).toBeGreaterThan(beam.z);
+      expect(camera.position.y).toBeGreaterThan(0);
+      expect(camera.quaternion.angleTo(turn)).toBeLessThan(.07);
+      turn.copy(camera.quaternion);
+      beam.project(camera);
+      expect(Math.max(Math.abs(beam.x), Math.abs(beam.y))).toBeLessThan(.4);
+      if (i === 25) expect(camera.position.x).toBeLessThan(-10);
+      if (i === 59) expect(camera.position.y).toBeGreaterThan(16);
+      if (i === 90) expect(camera.position.x).toBeGreaterThan(10);
+      if (t >= 2.05) {
+        const back = camera.position.z - (rig.focusY - y);
+        expect(camera.position.x / back).toBeCloseTo(.3);
+        expect(back).toBeLessThan(aspect < 1 ? 25 : 20);
       }
     }
   });

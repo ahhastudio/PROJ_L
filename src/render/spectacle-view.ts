@@ -335,7 +335,8 @@ export class SpectacleView implements ImpactSink {
     this.avgDt += (dt - this.avgDt) * 0.1;
     this.frameNo++;
     const { shooting } = this;
-    this.strike.update(dt, this.cutIn.strikeAge, this.cutIn.active, this.cutIn.resumes || (!this.cutIn.active && !this.yardHeld), this.t.flash <= 0);
+    this.strike.update(dt, this.cutIn.strikeAge, this.cutIn.active, this.cutIn.resumes || (!this.cutIn.active && !this.yardHeld),
+      this.t.flash <= 0, this.rig.userShake * this.rig.shakeScale);
     if (this.cutIn.active || this.bridge || shooting) this.stage.resize();
     const s = this.screen.state;
     // 흑백 컷 위에 대표 색이 얹히면 흑백으로 읽히지 않는다

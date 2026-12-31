@@ -26,10 +26,13 @@ export const TRIO_FINISH = {
 } as const;
 
 /**
- * 넷이 함께 쏘는 컷인의 시간표(초): 얼굴로 파고들지 않고 바로 넷이 한 박자에 함께 공격하고(hit), 저마다 제 칸을 깨뜨리고,
+ * 넷이 함께 쏘는 컷인의 시간표(초): 눈매에서 무기를 쥔 손으로 옮겨(grip) 빠져나오며 함께 공격하고(hit), 저마다 제 칸을 깨뜨리고,
  * 숨을 죽였다가(gathered) 네 칸이 한꺼번에 터진다(burst).
  */
-export const FOUR_STRIKE = { hit: .4, gathered: .92, burst: 1.13 } as const;
+export const FOUR_STRIKE = {
+  gaze: .325, grip: .45, tight: .57, pull: .67,
+  hit: .81, crack: .825, gathered: 1.035, burst: 1.21,
+} as const;
 
 /** 4인 컷인 안에서 공유하는 동작과 신수 전환 시점. */
 export const SQUAD_CUT = { eyes: .4, cry: .464, guardian: .70 } as const;

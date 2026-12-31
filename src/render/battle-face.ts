@@ -1,4 +1,4 @@
-// 합동기에서만 쓰는 전투 표정: 노려보기(glare)와 포효(roar). 눈은 한 번도 감지 않는다.
+// 합동기에서만 쓰는 전투 표정: 노려보기(glare), 눈에 힘주기(focus), 포효(roar). 눈은 한 번도 감지 않는다.
 // 평소 얼굴 그림(face.ts)에서 볼·반창고만 남기고 눈썹·눈·입을 다시 그린다. 같은 표정도 손으로 다시 그린 듯 조금씩 다른
 // 두세 장(BOIL)을 번갈아 써서 멈춰 있는 동안에도 선이 떨린다.
 import * as THREE from 'three';
@@ -9,8 +9,8 @@ import { FACES } from './face';
 import { SQUAD_BEATS, squadSeconds, squadTurn } from './squad-cut';
 
 export type { BattlePose };
-/** 한 표정을 이루는 장 수(포효만 석 장, 나머지는 두 장)와 1초에 넘기는 장 수. */
-export const BOIL: Record<BattlePose, number> = { glare: 2, roar: 3 };
+/** 한 표정을 이루는 장 수(집중은 한 장, 포효는 석 장)와 1초에 넘기는 장 수. */
+export const BOIL: Record<BattlePose, number> = { glare: 2, focus: 1, roar: 3 };
 export const BOIL_RATE = 12;
 
 /** 얼굴 컷인의 동작 진행 t에서 slot번째 용사의 표정. 발동 때부터 노려보던 얼굴에서 이어지고, 한 번 벌린 입은 다시 다물지 않는다. lead: 4인에서 먼저 포효하는 주인공의 칸. */
@@ -75,6 +75,8 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
   for (const side of [-1, 1]) {
     c.save();
     c.translate(256, 178); c.scale(side, 1); c.translate(look.eye, 0); c.scale(look.size, look.size);
+    const focused = pose === 'focus';
+    if (focused) { c.translate(0, 3); c.scale(1, .86); }
     // 눈썹 아래로 드리운 그늘
     c.beginPath(); c.moveTo(-84, 22); c.quadraticCurveTo(-30, -20, 84, -74); c.quadraticCurveTo(92, 6, 40, 58); c.quadraticCurveTo(-40, 78, -84, 22); c.closePath();
     fill('rgba(122,34,44,.3)');
@@ -90,7 +92,7 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
     // 흰자 위로 떨어지는 눈꺼풀 그늘
     c.beginPath(); c.moveTo(-70, -10); c.lineTo(80, -64); c.lineTo(80, -30 - 8 * wide); c.quadraticCurveTo(0, 2 - 6 * wide, -70, 22); c.closePath(); fill('rgba(96,60,110,.4)');
     // 작아진 눈동자: 직업 색으로 타오르는 테
-    const r = pose === 'roar' ? 20 : 25, x = -9 + j(1.6), y = 6 + 2 * wide + j(1.6);
+    const r = focused ? 21 : pose === 'roar' ? 20 : 25, x = -9 + j(1.6), y = 6 + 2 * wide + j(1.6);
     const glow = c.createRadialGradient(x, y + 4, 2, x, y, r);
     glow.addColorStop(0, PAPER); glow.addColorStop(.42, look.iris); glow.addColorStop(1, look.iris);
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); fill(glow, 7);
@@ -105,8 +107,18 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
     // 눈 밑에 팽팽히 당겨진 살
     stroke(-34, 58 + 18 * wide, 10, 74 + 20 * wide, 46, 56 + 14 * wide + j(3), 2.6, 'rgba(96,28,38,.8)');
     if (wide) stroke(30, 84, 52, 76, 70, 58 + j(3), 2.4, 'rgba(96,28,38,.8)');
+    // 홍채의 반사광이 짧게 십자로 뻗는다. 눈썹은 그 위에 그린다.
+    if (focused) {
+      c.save();
+      c.translate(x + 9, y - 3);
+      c.rotate(-.23);
+      stroke(-31, 0, 0, -1, 37, 0, 4.2, PAPER);
+      stroke(0, -17, 0, 0, 0, 19, 4.2, PAPER);
+      c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); fill(PAPER);
+      c.restore();
+    }
     // 눈썹: 미간에서 눈을 누르고 바깥으로 치솟는다
-    const press = pose === 'roar' ? 2 : 0;
+    const press = focused ? 7 : pose === 'roar' ? 2 : 0;
     c.beginPath(); c.moveTo(-88, -2 + press + j(2));
     c.bezierCurveTo(-52, -22 + press, 22, -62, 92 + j(3), -108);
     c.bezierCurveTo(88, -76, 40, -42, -4, -24 + press);

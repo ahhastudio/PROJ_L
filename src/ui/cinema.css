@@ -53,6 +53,30 @@ body {
 #library h2::after { content: ""; height: 6px; flex: 1; background: repeating-linear-gradient(-54deg,#ffdf9e3b 0 2px, transparent 2px 6px); }
 .posters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 #teams { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 28px; }
+.chase {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 17px; margin-bottom: 14px;
+  background: linear-gradient(95deg,#29152b 12%,#29152b55 52%,#29152bc9), url(./cinema/action-squad.jpg) center 46% / cover;
+  border: 3px solid #100c19; border-radius: 12px 6px 13px 7px; box-shadow: 2px 4px 0 #0c0912;
+}
+#flyby { background-position: center 64%; }
+.chase strong { margin-right: auto; font-size: 19px; text-shadow: 1px 2px 2px #100c19; }
+.chase select {
+  padding: 8px; font: inherit; font-size: 14px; cursor: pointer;
+  background: #241b2a; color: #fff1ca; border: 1px solid #855a57; border-radius: 6px;
+}
+.chase small { color: #ffe19a; margin-left: 6px; font-size: 13px; }
+.chase a {
+  display: flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 15px;
+  background: #332637; border: 2px solid #100c19; border-radius: 8px 4px; box-shadow: 2px 3px #100c19;
+}
+#library .chase a:last-child { background: var(--gold); color: var(--dark); }
+.chase a:hover { translate: 0 -2px; }
+@media (max-width: 580px) {
+  .chase strong { font-size: 16px; }
+  .chase select { font-size: 12px; padding: 5px; }
+  .chase a { min-width: 38%; flex: 1; padding: 9px 4px; font-size: 14px; }
+}
+.chase-out { position: fixed; inset: 0; z-index: 100; pointer-events: none; background: white; opacity: 0; }
 #library article { position: relative; overflow: hidden; }
 #library article a { display: block; }
 #library article a:focus-visible { outline-offset: -3px; }
@@ -136,6 +160,9 @@ attack-ink canvas { display:block; width:100%; height:100%; }
 #library footer { text-align: center; color: #bfaec3; font-size: 13px; padding: 30px 0; }
 #theater, #game, #ui, #curtain { position: fixed; inset: 0; width: 100%; height: 100%; }
 #theater { background: #100b16; }
+#theater video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #100b16; z-index: 1; }
+#start-film { cursor: pointer; font: inherit; border: 2px solid var(--dark); border-radius: 8px 4px; padding: 12px 32px; color: var(--dark); background: var(--gold); }
+#start-film:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 #ui { pointer-events: none; }
 #theater #ui > :is(.hud,.touch-ui,.result), #theater #ui .ro-skip { display: none !important; }
 #theater > #leave {
