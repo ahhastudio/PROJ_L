@@ -67,6 +67,28 @@ describe('첫 길', () => {
     expect(siege.roads[0].age).toBeUndefined();
   });
 
+  it('공격이 닿은 데까지, 첫 결계 안쪽의 마물만 그 길로 온다', () => {
+    const { world, guests, siege, run } = fresh();
+    siege.provoke({ ox: 0, oy: 0, bearing: .5 }, 141);
+    const strays = new Set(guests.guests.filter((g) => g.monster.alive));
+    for (let t = 0; t < 60; t++) {
+      run(1);
+      for (const g of guests.guests) {
+        if (!g.monster.alive || strays.has(g) || !g.queued && !g.raider) continue;
+        expect(world.birthZone(g.monster.worldId!)?.id).toBe('yard');
+        expect(Math.abs(bearingOff(Math.atan2(g.monster.wx, g.monster.wy), .5))).toBeLessThan(Math.PI);
+      }
+    }
+    expect(guests.guests.filter((g) => g.monster.alive && !g.leaving && Math.abs(bearingOff(g.angle, .5)) < .45).length).toBeGreaterThan(30);
+  }, 60000);
+
+  it('더 깊이 뚫는 공격만 새로 길을 낸 것으로 친다', () => {
+    const { siege } = fresh(), at = { ox: 0, oy: 0, bearing: .5 };
+    expect(siege.digs(at, 141)).toBe(true);
+    siege.provoke(at, 141);
+    expect([siege.digs(at, 141), siege.digs(at, 190), siege.digs({ ...at, bearing: -1 }, 100), siege.digs({ ...at, bearing: Math.PI }, 300)]).toEqual([false, true, true, false]);
+  });
+
   it('저장한 길의 나이를 잇고, 예전 저장의 저절로 난 앞길은 열지 않은 것으로 본다', () => {
     const { siege } = fresh();
     siege.firstRoads([{ bearing: .5, reach: 141, age: 42 }]);
@@ -167,6 +189,48 @@ describe('마당의 집 지키기', () => {
     expect(new Set(near.map((m) => Math.floor((Math.atan2(m.wx, m.wy) + Math.PI) / (Math.PI / 2)) % 4)).size).toBe(4);
   }, 60000);
 
+  it('울타리가 뚫리면 구경하지 않고 몰려들고, 집이 꽉 차면 남은 울타리를 부순다', () => {
+    const { world, guests, siege, stats } = yard();
+    const tough = { ...stats, house: { ...stats.house, hp: 1e6 } }, fence = data.balance.yardRadius;
+    let broke = Infinity, rails = 0, house = 0, rail = 0, raiders = 0;
+    siege.onRail = () => { broke = Math.min(broke, t); rails++; };
+    let t = 0;
+    for (; t < broke + 25 && t < 120; t += .05) {
+      world.step(.05, false);
+      guests.step(.05, 0, 11.5, 0, false, false);
+      siege.step(.05, guests, tough, CALM);
+      const near = guests.biters.filter((m) => Math.hypot(m.wx, m.wy) < fence - 1).length;
+      house = Math.max(house, near);
+      rail = Math.max(rail, near > 12 ? guests.biters.length - near : 0);
+      raiders = Math.max(raiders, guests.guests.filter((g) => g.raider && g.monster.alive).length);
+    }
+    expect(raiders).toBeGreaterThan(60);
+    expect(house).toBeGreaterThan(15);
+    expect(rail).toBeGreaterThan(10);
+    expect(rails).toBeGreaterThan(3);
+  }, 60000);
+
+  it('큰 습격도 열린 길로만 오고, 길이 아닌 쪽에는 이탈한 몇 마리뿐이다', () => {
+    const { world, guests, siege, stats } = yard();
+    const tough = { ...stats, house: { ...stats.house, hp: 1e6 } };
+    const run = (seconds: number, pending: boolean): number => {
+      let most = 0;
+      for (let t = 0; t < seconds; t += .05) {
+        world.step(.05, false);
+        guests.step(.05, 0, 11.5, 0, false, false);
+        siege.step(.05, guests, tough, { ...CALM, pending });
+        most = Math.max(most, guests.guests.filter((g) => g.raider && g.monster.alive).length);
+      }
+      return most;
+    };
+    run(20, false);
+    const usual = run(15, false), raid = run(25, true);
+    expect(siege.horde).toBeGreaterThan(0);
+    expect(raid).toBeGreaterThan(usual);
+    const aside = guests.guests.filter((g) => g.monster.alive && !g.raider && !g.leaving && siege.roads.every((r) => Math.abs(bearingOff(g.angle, r.bearing)) > .5));
+    expect(aside.length).toBeLessThanOrEqual(data.balance.visitors.first);
+  }, 60000);
+
   it('울타리에서도 저마다 자리를 맡아 떨어져 서고, 많아지면 길 앞보다 넓게 감싼다', () => {
     const { world, guests, siege } = yard();
     siege.provoke({ ox: 0, oy: 0, bearing: 1.2 }, 300);
@@ -239,6 +303,8 @@ describe('마당 포탑', () => {
     const again = new YardTurrets(data, () => JSON.parse(JSON.stringify(p)));
     again.sync(computeStats(p, data));
     expect(Math.hypot(again.turrets[0].x - gear.turrets[0].x, again.turrets[0].y - gear.turrets[0].y)).toBeLessThan(.01);
+    guests.roads = [{ bearing: gear.turrets[0].facing, reach: 300 }];
+    guests.columnSize = 200;
     for (let t = 0; t < 40; t += .1) guests.step(.1, 0, 11.5, 0, false, false);
     const stats = computeStats(p, data);
     let shots = 0, quiet = 0;
@@ -249,7 +315,7 @@ describe('마당 포탑', () => {
   });
 });
 
-it('뚫린 길에는 화면 끝까지 행렬이 늘어서고, 다른 쪽 들판에도 구경꾼이 흩어진다', () => {
+it('뚫린 길에는 화면 끝까지 행렬이 늘어서고, 집 뒤쪽은 비어 있다', () => {
   const { world, guests, siege, stats } = yard();
   for (let t = 0; t < 90; t += .05) {
     world.step(.05, false);
@@ -257,32 +323,40 @@ it('뚫린 길에는 화면 끝까지 행렬이 늘어서고, 다른 쪽 들판�
     siege.step(.05, guests, { ...stats, house: { ...stats.house, hp: 1e6 } }, CALM);
   }
   const column = data.balance.visitors.home.column[0], road = siege.roads[siege.roads.length - 1].bearing;
-  expect(guests.waiting).toBeGreaterThan(column * .7);
+  expect(guests.count).toBeGreaterThan(column);
   const alive = guests.guests.filter((g) => g.monster.alive).map((g) => {
     const m = g.monster;
     return { along: m.wx * Math.sin(road) + m.wy * Math.cos(road), side: Math.abs(m.wx * Math.cos(road) - m.wy * Math.sin(road)) };
   });
   // 길을 10m씩 끊어 보아도 빈 토막이 없다
   for (let from = 30; from < 100; from += 10) expect(alive.filter((a) => a.along >= from && a.along < from + 10 && a.side < 30).length).toBeGreaterThan(4);
-  expect(alive.filter((a) => a.along < 0).length).toBeGreaterThan(60);
+  expect(alive.filter((a) => a.along < -40).length).toBeLessThanOrEqual(data.balance.visitors.first);
 }, 60000);
 
 it('앞길이 찬 뒤 연 길에도 울타리까지 행렬이 이어지고 불러온 뒤에도 같은 개체가 줄을 선다', () => {
   const { world, guests, siege, stats } = yard();
   const tough = { ...stats, house: { ...stats.house, hp: 1e6 } };
-  function march(seconds: number) {
+  // 길마다 울타리 앞의 앞줄을 1초에 몇 마리씩 잡는다. 앞이 비는 만큼 뒤에서 계속 걸어 들어와야 한다
+  function march(seconds: number, kills = 0) {
     for (let i = 0; i < seconds * 10; i++) {
       world.step(.1, false);
       guests.step(.1, 0, 11.5, 0, false, false);
       siege.step(.1, guests, tough, CALM);
+      if (kills && i % 10 === 0) for (const { bearing } of siege.roads) {
+        const x = 22 * Math.sin(bearing), y = 22 * Math.cos(bearing);
+        guests.guests.map(g => g.monster).filter(m => m.alive && Math.hypot(m.wx - x, m.wy - y) < 14)
+          .sort((a, b) => Math.hypot(a.wx, a.wy) - Math.hypot(b.wx, b.wy)).slice(0, kills).forEach(m => { world.kill(m.worldId!); m.alive = false; });
+      }
     }
   }
   march(35);
   for (const bearing of [1.36, -.88]) siege.provoke({ ox: 0, oy: 0, bearing }, 450);
-  march(65);
+  march(140, 5);
   const queue = guests.guests.filter(g => g.monster.alive && g.queued && !g.leaving);
   expect(queue.length).toBeLessThanOrEqual(guests.columnSize * 2.5);
-  expect(queue.every(g => !g.raider && !g.wander && g.pose !== 'sleep')).toBe(true);
+  expect(queue.every(g => !g.raider && !g.wander)).toBe(true);
+  // 지쳐 자는 것은 집 앞에서 막힌 뒷줄뿐이다. 길 위의 행렬은 계속 걷는다
+  expect(queue.filter(g => g.pose === 'sleep').every(g => g.range < 80)).toBe(true);
   for (const { bearing } of siege.roads) {
     const x = Math.sin(bearing), y = Math.cos(bearing);
     // 울타리 가까이는 대기 줄을 벗어나 이미 집 앞 자리를 차지한 선두까지 센다.
@@ -295,6 +369,7 @@ it('앞길이 찬 뒤 연 길에도 울타리까지 행렬이 이어지고 불�
   }
   const saved = world.save(guests.guests.map(g => g.monster), guests.saveTroops());
   saved.columns = guests.saveColumns();
+  saved.roads = siege.roads.map(r => ({ ...r }));
   const loaded = new Population(data, saved);
   const restored = new YardVisitors(data, [], loaded, saved);
   expect(restored.saveColumns()).toEqual(saved.columns);
@@ -380,8 +455,8 @@ describe('개척한 길 끝에서 오는 무리', () => {
         if (guests.biters.some(m => m.type === 'demon')) demonHit = true;
       }
     }
-    march(45);
-    expect(guests.waiting).toBeGreaterThan(guests.columnSize * .8);
+    march(90);
+    expect(guests.count).toBeGreaterThan(guests.columnSize);
     expect(guests.guests.some(g => g.monster.type === 'demon')).toBe(false);
     siege.provoke({ ox: 0, oy: 0, bearing: 0 }, 8300);
     march(110);

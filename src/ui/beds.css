@@ -81,6 +81,24 @@ body .hud-slot-sub {
 body .hud-slot[data-state='cleaning'] .hud-slot-sub { inset: -9px -9px auto auto; padding: 3px 6px; border-radius: 6px; background: var(--ink); font-size: 14px; -webkit-text-stroke-width: 0; }
 .hud-slot[data-state='cleaning'] :is(.hud-slot-star, .hud-slot-key) { display: none; }
 
+/* 탑뷰 배치: 영웅 칸이 작아지고 같은 줄 오른쪽에 포탑이 늘어선다. 칸을 그대로 끌어다 놓는다 */
+.hud-gear { display: grid; grid-template-rows: 1fr; grid-auto-flow: column; gap: 11px; width: 0; margin-left: -11px; opacity: 0; transform: translateY(40px); pointer-events: none; }
+.placing .hud-slots { zoom: calc(var(--k) * .78); }
+.placing .hud-gear { width: auto; margin-left: 20px; opacity: 1; transform: none; }
+.hud-gear.many { grid-template-rows: 1fr 1fr; gap: 8px; }
+.hud-tile {
+  position: relative; width: 77px; height: 77px; box-sizing: border-box; border: 4px solid var(--ink); border-radius: 21px 21px 12px 12px;
+  background: color-mix(in srgb, var(--c) 38%, #fff6df); pointer-events: auto; touch-action: none; cursor: grab;
+}
+.many .hud-tile { width: 54px; height: 54px; border-width: 3px; border-radius: 15px 15px 8px 8px; }
+.hud-tile img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.hud-tile b { position: absolute; right: -3px; bottom: -3px; min-width: 22px; border-radius: 7px; background: var(--ink); color: #fff; font-size: 16px; line-height: 22px; font-weight: 900; text-align: center; }
+.many .hud-tile b { min-width: 17px; font-size: 12px; line-height: 17px; }
+.placing .hud-slot[data-pad] { cursor: grab; }
+.placing [data-pad].over { box-shadow: 0 0 0 5px #fff; }
+.placing [data-pad].held { box-shadow: 0 0 0 5px #ffc93a, 0 0 0 8px var(--ink); }
+.placing [data-pad].posted::after { content: ''; position: absolute; right: -5px; top: -5px; z-index: 4; width: 14px; height: 14px; border: 3px solid var(--ink); border-radius: 50%; background: #8dff9a; }
+
 /* 습격 전투 중의 작은 칸(hud.css의 --tile) */
 .hud-slot .raid-reload { --c: var(--ring); }
 .fighting .hud-slots { zoom: 1; }
@@ -93,6 +111,8 @@ body .fighting .hud-slot-sub { font-size: 15px; bottom: 2px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .hud-slot { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1); }
+  .hud-slots { transition: zoom .2s ease-out; }
+  .placing .hud-gear { transition: opacity .2s, transform .2s ease-out; }
   .hud-slot-sleep { animation: bed-doze 2s ease-in-out infinite; }
   .hud-slot.fresh { animation: bed-fresh .9s ease-in-out infinite alternate; }
   .hud-clean svg { animation: bed-sweep .52s alternate ease-in-out infinite; }

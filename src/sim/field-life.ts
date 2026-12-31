@@ -12,6 +12,8 @@ const RESCAN = 15, SETTLED = 95;
 /** 원래 자리에서 달아나는 한계(m) */
 export const STRAY = 40;
 const JUMP = .3, LEAD = .6;
+/** 공격이 끝난 자리에서 이 안(m)의 마물이 놀라고 화낸다. 발을 구르며 씩씩대는 시간(초) */
+const ROUSE = 60, FUME = .5;
 
 type Habit = 'ring' | 'nap' | 'stroll' | 'chase' | 'look';
 interface Nature {
@@ -45,11 +47,13 @@ export interface Critter {
   speed: number;
   hop: number;
   alertTime: number;
-  mood: 'calm' | 'startle' | 'flee' | 'watch';
+  mood: 'calm' | 'startle' | 'flee' | 'watch' | 'rage';
   /** 이 상태로 지낸 시간(초). 놀랄 때는 음수에서 시작해 저마다 조금 늦게 뛴다 */
   t: number;
   readonly nature: Nature;
   readonly habit: Habit;
+  /** 결계에 막혀 화만 낸다 */
+  held?: boolean;
   /** 저마다의 난수 0..1 */
   readonly seed: number;
   /** 무리가 옮겨 온 원래 자리 */
@@ -95,6 +99,52 @@ export class FieldLife {
     this.critters.clear();
     this.seenX = this.seenY = this.lastX = this.lastY = Number.NaN;
     this.population.settle();
+  }
+
+  /** 모아 쏜 공격이 여기까지 왔다: 둘레의 마물이 깜짝 놀라고, 화가 나서 공격이 온 길(bearing)로 집을 향해 달린다. 화난 수를 돌려준다.
+   * gate: 아직 막혀 있는 결계의 거리(m). 그 너머의 마물은 화만 내고 넘어오지 못한다. 세지도 않는다 */
+  rouse(wx: number, wy: number, bearing: number, gate = Infinity): number {
+    this.scan(wx, wy);
+    this.stormX = wx; this.stormY = wy; this.storm = bearing;
+    let n = 0;
+    for (const c of this.critters.values()) {
+      const far = Math.hypot(c.at.wx - wx, c.at.wy - wy);
+      if (far > ROUSE || !this.population.inField(c.id)) continue;
+      c.held = (this.population.birthZone(c.id)?.from ?? 0) >= gate;
+      this.enter(c, 'rage', -far / 160 - .15 * c.seed);
+      if (!c.held) n++;
+    }
+    return n;
+  }
+  private storm = 0;
+  private stormX = 0;
+  private stormY = 0;
+
+  private rage(c: Critter, dt: number): void {
+    if (c.t < 0) return;
+    const { at } = c, jump = JUMP + .15 * c.seed, t = c.t - jump;
+    if (t < 0) {
+      c.pose = 'startle';
+      c.alertTime = c.t;
+      c.hop = .9 * Math.sin(Math.PI * Math.min(1, c.t / JUMP));
+      this.face(c, Math.atan2(this.stormX - at.wx, this.stormY - at.wy), 16, dt);
+      return;
+    }
+    const u = Math.sin(this.storm), v = Math.cos(this.storm), side = at.wx * v - at.wy * u, slant = Math.max(-.9, Math.min(.9, -side / 25));
+    const gone = Math.hypot(at.wx - c.bx, at.wy - c.by), home = Math.atan2(-u + v * slant, -v - u * slant);
+    if (t < FUME || c.held || gone > STRAY - 1) {
+      // 씩씩대며 발을 구른다
+      c.pose = 'taunt';
+      c.hop = .3 * Math.abs(Math.sin(c.phase * 9));
+      this.face(c, home, 9, dt);
+      return;
+    }
+    c.pose = 'walk';
+    c.speed = Math.min(1, (t - FUME) / .25) * c.nature.speed * (1.15 + .35 * c.seed);
+    const size = Math.hypot(1, slant);
+    at.wx += (-u + v * slant) / size * c.speed * dt; at.wy += (-v - u * slant) / size * c.speed * dt;
+    c.hop = .12 * Math.abs(Math.sin(c.phase * 14));
+    this.face(c, home, 14, dt);
   }
 
   /** cat이 없으면 무서울 것이 없다: 있던 몬스터가 제 할 일로 돌아간다. */
@@ -192,6 +242,7 @@ export class FieldLife {
   private live(c: Critter, dt: number, cat?: Menace): void {
     c.phase += dt; c.t += dt;
     c.speed = c.hop = 0;
+    if (c.mood === 'rage') { this.rage(c, dt); return; }
     const { at, nature } = c;
     let dx = cat ? at.wx - cat.wx : 0, dy = cat ? at.wy - cat.wy : 0;
     const toCat = Math.atan2(-dx, -dy);

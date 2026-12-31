@@ -74,7 +74,7 @@ function brushTile(): THREE.CanvasTexture {
   return strokes;
 }
 
-function illustratedGround(field: boolean, terrain: boolean): string {
+function illustratedGround(field: boolean, terrain: boolean, trail = false): string {
   return /* glsl */ `{
     vec2 gq = mat2(.8,-.6,.6,.8)*vGroundPos;
     vec3 micro = texture2D(groundMap,vGroundPos / 7.).rgb;
@@ -104,14 +104,14 @@ function illustratedGround(field: boolean, terrain: boolean): string {
       float wear = u + ((micro.g-.5)*.48 + (mid.b-.5)*.83 + brush*.21)*nearDetail;
       if (wear > .99 + .1*(1.-nearDetail)) discard;
       float verge = smoothstep(.76,1.02,wear);
-      float track = 1. - smoothstep(.035,.11,abs(wear-.44));
+      float track = ${trail ? '0.' : '1. - smoothstep(.035,.11,abs(wear-.44))'};
       diffuseColor.rgb *= (micro.g+mid.g)*(.7+.3*wide) * vec3(1.11,.96,.84);
       diffuseColor.rgb *= 1. + .12*patchTone - .13*track + brush*nearDetail*1.7;
-      diffuseColor.rgb *= mix(vec3(1.),vec3(.5,.47,.56),verge * nearDetail);
+      diffuseColor.rgb *= mix(vec3(1.),vec3(.5,.47,.56),verge * nearDetail${trail ? ' * .55' : ''});
       ${DETAILED ? `
       float along = length(vGroundPos);
       float drift = .024*sin(along*.53)+.032*sin(along*.18)+.065*(mid.g-.5);
-      float tire = abs(u-.435+drift+.17*(micro.g-.5));
+      float tire = ${trail ? '1.' : 'abs(u-.435+drift+.17*(micro.g-.5))'};
       float pressed = (1.-smoothstep(.023,.05,tire))*smoothstep(.35,.5,mid.b);
       float edge = smoothstep(.024,.05,tire)*(1.-smoothstep(.055,.082,tire));
       float broken = smoothstep(.435,.57,mid.b+.45*(micro.r-.5));
@@ -142,13 +142,14 @@ function illustratedGround(field: boolean, terrain: boolean): string {
   }`;
 }
 
-/** 재질에 땅 무늬를 더한다. 흙의 몫을 꼭짓점 속성 soil에서 읽거나('field') 늘 흙이다('road'). */
-export function groundDetail<M extends THREE.Material>(mat: M, kind: 'field' | 'land' | 'road', breeze = { value: 0 }): M {
+/** 재질에 땅 무늬를 더한다. 흙의 몫을 꼭짓점 속성 soil에서 읽거나('field') 늘 흙이다('road'). 'trail'은 바퀴 자국 없는 밟힌 땅. bare는 집에서 그 거리(m)까지 길을 지운다. */
+export function groundDetail<M extends THREE.Material>(mat: M, kind: 'field' | 'land' | 'road' | 'trail', breeze = { value: 0 }, bare?: { value: number }): M {
   const map = detailTexture();
-  const field = kind !== 'road', terrain = DETAILED && kind === 'land';
+  const field = kind !== 'road' && kind !== 'trail', terrain = DETAILED && kind === 'land';
   if (ILLUSTRATED) mat.defines = { ...mat.defines, INK_GROUND: 1 };
   mat.onBeforeCompile = (shader) => {
     if (DETAILED) shader.uniforms.uBreeze = breeze;
+    if (bare) shader.uniforms.uBare = bare;
     shader.uniforms['groundMap'] = map;
     if (ILLUSTRATED) shader.uniforms.brushMap = { value: brushTile() };
     const road = ILLUSTRATED && !field;
@@ -159,13 +160,13 @@ export function groundDetail<M extends THREE.Material>(mat: M, kind: 'field' | '
       ${terrain ? 'varying vec4 land;' : ''}
       ${field ? 'varying float vSoil;' : road ? 'varying float vRoadSide;' : ''}
     `;
-    const samplers = (terrain ? 'uniform sampler2D strataMap;' : '') + (ILLUSTRATED ? 'uniform sampler2D groundMap, brushMap; uniform float uBreeze;' : 'uniform sampler2D groundMap;');
-    const paint = ILLUSTRATED ? illustratedGround(field, terrain) : GLSL.replace('SOIL', field ? 'vSoil' : '1.0');
+    const samplers = (bare ? 'uniform float uBare;' : '') + (terrain ? 'uniform sampler2D strataMap;' : '') + (ILLUSTRATED ? 'uniform sampler2D groundMap, brushMap; uniform float uBreeze;' : 'uniform sampler2D groundMap;');
+    const paint = (bare ? 'if (length(vGroundPos) < uBare) discard;\n' : '') + (ILLUSTRATED ? illustratedGround(field, terrain, kind === 'trail') : GLSL.replace('SOIL', field ? 'vSoil' : '1.0'));
     shader.vertexShader = `${attribute}\n${vary}${shader.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvGroundPos = position.xz; ${assign}`);
     shader.fragmentShader = `${samplers}\n${vary}${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>\n${paint}`);
   };
-  mat.customProgramCacheKey = () => `ground-${kind}`;
+  mat.customProgramCacheKey = () => `ground-${kind}${bare ? '-bare' : ''}`;
   return mat;
 }

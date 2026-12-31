@@ -159,14 +159,16 @@ export function flingSize(f: Fling): number {
 // ── 살아 있는 무리의 들썩임 ───────────────────────────────────────
 
 /** 지나간 기술의 바람. d: 지금(끝났으면 끝난) 거리, at: 그 순간부터 지난 초, speed: 화면에서 나아가는 빠르기(m/s) */
-export interface Wind { ox: number; oy: number; bearing: number; /** bearing의 sin·cos */ sin: number; cos: number; d: number; x: number; halfWidth: number; speed: number; since: number; zeal: number; cls: ShotClass; id: number; alive: boolean }
+export interface Wind {
+  /** 지금까지 흐른 초와, 앞머리가 언제([1]) 어디까지([0]) 왔는지 */
+  age?: number; trail?: [number, number][]; ox: number; oy: number; bearing: number; /** bearing의 sin·cos */ sin: number; cos: number; d: number; x: number; halfWidth: number; speed: number; since: number; zeal: number; cls: ShotClass; id: number; alive: boolean }
 /** 폭발의 바람. t: 터진 뒤 흐른 초 */
 export interface Blast { x: number; y: number; radius: number; t: number; zeal: number }
 /** 한 몬스터의 들썩임. (dx, dy): 밀려나는 쪽, push: 밀려난 거리, tilt: 그쪽으로 기운 각, squash: 눌린 정도(-는 늘어남) */
 export interface Flinch { on: boolean; hop: number; push: number; tilt: number; squash: number; dx: number; dy: number }
 
 /** 바람이 닿는 폭(m), 들썩임이 끝나는 시간(초), 기술이 오는 것을 알아채는 거리(m) */
-const GUST_REACH = [3.5, 9] as const, GUST_SECONDS = 1.5, ALARM = 24, BLAST_SPEED = 48;
+const GUST_REACH = [3.5, 9] as const, GUST_SECONDS = 1.5, ALARM = 24, BLAST_SPEED = 48, ALARM_SECONDS = .35;
 export const newFlinch = (): Flinch => ({ on: false, hop: 0, push: 0, tilt: 0, squash: 0, dx: 0, dy: 1 });
 
 /** 세기 a로 t초 전에 바람을 맞은 몸: 튀어 올랐다가 떨어져 한 번 눌리고 제자리로 돌아온다. */
@@ -187,16 +189,28 @@ function toss(out: Flinch, a: number, t: number, seed: number, zeal: number, dx:
   }
 }
 
+/** 앞머리가 along을 지난 뒤 흐른 초. 기술이 빨라지거나 느려져도 들썩임은 제 속도로 흐른다 */
+function pastOf(w: Wind, along: number): number {
+  const trail = w.trail;
+  if (!trail || trail.length < 2) return (w.d - along) / Math.max(1, w.speed) + w.since;
+  let lo = 0, hi = trail.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (trail[mid][0] < along) lo = mid + 1; else hi = mid; }
+  const [bd, bt] = trail[lo], age = w.age ?? 0;
+  if (!lo) return age - bt;
+  const [ad, at] = trail[lo - 1];
+  return age - (bd > ad ? at + (bt - at) * Math.max(0, Math.min(1, (along - ad) / (bd - ad))) : bt);
+}
+
 export function flinchAt(wx: number, wy: number, seed: number, winds: readonly Wind[], blasts: readonly Blast[], out: Flinch): Flinch {
   out.on = false; out.hop = out.push = out.tilt = out.squash = 0;
   for (const w of winds) {
     const rx = wx - w.ox, ry = wy - w.oy, s = w.sin, c = w.cos, along = rx * s + ry * c, lane = rx * c - ry * s - w.x;
     const reach = lerp(...GUST_REACH, w.zeal), beyond = Math.max(0, Math.abs(lane) - w.halfWidth), side = lane < 0 ? -1 : 1;
     if (beyond > reach || along < 0) continue;
-    const a = 1 - beyond / reach, t = (w.d - along) / Math.max(1, w.speed) + w.since;
+    const a = 1 - beyond / reach, t = along > w.d ? 0 : pastOf(w, along);
     if (along > w.d) {
       // 닥쳐오는 기술 앞에서 움찔 물러선다. 이미 끝난 기술은 거기까지 오지 않는다
-      const near = 1 - (along - w.d) / ALARM;
+      const near = 1 - (along - w.d) / Math.min(ALARM, Math.max(4, w.speed * ALARM_SECONDS));
       if (!w.alive || near <= 0) continue;
       const fear = near * (.4 + .6 * a) * (.6 + .4 * w.zeal);
       if (fear * .3 <= out.push) continue;
@@ -215,6 +229,6 @@ export function flinchAt(wx: number, wy: number, seed: number, winds: readonly W
 
 /** 바람의 시계를 흘리고 잠잠해진 것을 버린다. 끝난 기술은 그 자리에 멈춘 채 지난 시간만 는다. */
 export function ageGusts(winds: Wind[], blasts: Blast[], dt: number): void {
-  for (let i = winds.length - 1; i >= 0; i--) { const w = winds[i]; if (!w.alive && (w.since += dt) > GUST_SECONDS) winds.splice(i, 1); }
+  for (let i = winds.length - 1; i >= 0; i--) { const w = winds[i]; w.age = (w.age ?? 0) + dt; if (!w.alive && (w.since += dt) > GUST_SECONDS) winds.splice(i, 1); }
   for (let i = blasts.length - 1; i >= 0; i--) if ((blasts[i].t += dt) > GUST_SECONDS + 1) blasts.splice(i, 1);
 }

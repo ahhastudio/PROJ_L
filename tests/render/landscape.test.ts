@@ -74,7 +74,6 @@ describe('마당과 들판', () => {
     const roads = new MarchRoads(14);
     roads.update([
       { bearing: 1, reach: 14 },
-      { bearing: 0, reach: 900 },
     ]);
     expect(roads.mesh.visible).toBe(false);
     roads.update([

@@ -19,6 +19,8 @@ const portalPack = (side: number, wave: number) => PACKS + (side + 3 - PACKS % 3
 const waveOf = (pack: number) => Math.floor((pack - PACKS) / 3);
 const STEP = 8, STRIPES = 256, DEG = Math.PI / 180;
 export const SPREAD = 26;
+/** 첫 결계(200m) 안쪽 무리가 모여 사는 거리(m) */
+const CAMP_FROM = 132, CAMP_TO = 200;
 /** 증원 무리가 멈추는 집에서의 거리 범위. 넓이에 고르게 흩는다. */
 const STOP_IN = 70, STOP_OUT = 400;
 /** 습격이 오는 방면별 방위(서·북·동) */
@@ -164,6 +166,8 @@ export class Population {
       // 번호가 작은 무리부터 집에 가깝다. 이웃한 세 무리는 서로 다른 방면이다.
       const fraction = (i + .5) / PACKS;
       this.range[i] = Math.sqrt(100 ** 2 + fraction * ((this.radius - SPREAD) ** 2 - 100 ** 2));
+      // 첫 결계 안쪽 무리는 집에서 떨어져 결계 가까이에 몰려 있다. 순서는 그대로라 번호와 구역이 바뀌지 않는다
+      if (this.range[i] < CAMP_TO) this.range[i] = CAMP_FROM + (this.range[i] - 100) * (CAMP_TO - 22 - CAMP_FROM) / (CAMP_TO - 100);
       // 방면 안에 고르게 흩는다. 띠나 덩어리를 만들지 않는다.
       this.angle[i] = FANS[side].mid + (noise(i + 94711) - .5) * 2 * FANS[side].half;
     }
@@ -393,22 +397,31 @@ export class Population {
     return ids;
   }
 
-  /** 개척한 길 끝 주변의 실제 무리를 한꺼번에 부른다. 포탈 증원과 다음 구역 주민은 섞지 않는다. */
+  /** 개척한 길 끝 주변의 실제 무리를 한꺼번에 부른다. 공격이 닿지 않은 곳과 다음 구역의 주민은 부르지 않는다. */
   recruitWave(bearing: number, reach: number, zone: ZoneDef, want: number): number[] {
-    const side = sideAt(bearing), x = Math.sin(bearing), y = Math.cos(bearing);
+    const ids: number[] = [];
+    // 공격이 닿은 데까지, 그 길의 둘레부터 부른다. 비었으면 같은 구역의 옆쪽에서 길로 모여든다
+    for (const wide of [.35, .8]) if (ids.length < want) this.gather(ids, bearing, reach, zone, want, wide);
+    // 주민이 다 떨어졌으면 그 안까지 와 있는 포탈 증원이 잇는다
+    if (ids.length < want) this.gather(ids, bearing, reach, zone, want, .8, PACKS);
+    return ids;
+  }
+
+  private gather(ids: number[], bearing: number, reach: number, zone: ZoneDef, want: number, wide: number, from = 0): void {
+    const side = sideAt(bearing), x = Math.sin(bearing), y = Math.cos(bearing), every = wide > .35 ? 1 : 3, far = reach + SPREAD;
     const candidates: { pack: number; distance: number }[] = [];
-    // 원주민의 번호는 출생 거리순이다. 구역의 첫 무리부터 같은 방면만 훑는다.
-    let lo = 0, hi = PACKS;
+    // 원주민의 번호는 출생 거리순이다. 구역의 첫 무리부터 훑는다. 길 둘레만 볼 때는 같은 방면만 본다.
+    let lo = from, hi = from || PACKS;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
       if (this.range[mid] < zone.from) lo = mid + 1;
       else hi = mid;
     }
-    const half = Math.cos(.35);
+    const half = Math.cos(wide);
     let enough = Infinity;
-    for (let i = lo + (side - lo % 3 + 3) % 3; i < PACKS && this.range[i] < zone.to; i += 3) {
-      if (!this.counts[i] || this.u[i] * x + this.v[i] * y < half) continue;
+    for (let i = every === 3 ? lo + (side - lo % 3 + 3) % 3 : lo; i < (from ? this.packLimit : PACKS) && (from || this.range[i] < zone.to); i += every) {
       const r = this.radial[i];
+      if (!this.counts[i] || r > far || this.u[i] * x + this.v[i] * y < half) continue;
       const distance = (r * this.u[i] - reach * x) ** 2 + (r * this.v[i] - reach * y) ** 2;
       // 한 무리만으로도 수가 차면 그보다 먼 무리 수천 개를 모아 정렬할 필요가 없다.
       if (distance >= enough) continue;
@@ -420,8 +433,7 @@ export class Population {
       if (available >= want) enough = distance;
       candidates.push({ pack: i, distance });
     }
-    candidates.sort((a, b) => a.distance - b.distance);
-    const ids: number[] = [];
+    candidates.sort((a, b) => a.distance - b.distance || a.pack - b.pack);
     for (const { pack } of candidates) {
       for (let id = pack * PACK; id < (pack + 1) * PACK && ids.length < want; id++) {
         if (!this.inField(id)) continue;
@@ -430,7 +442,6 @@ export class Population {
       }
       if (ids.length >= want) break;
     }
-    return ids;
   }
 
   birthZone(id: number): ZoneDef | undefined {

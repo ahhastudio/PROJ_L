@@ -45,6 +45,8 @@ const TOP_FULL = 185, TOP_EYE = 30;
 const TOP_GROW = .8;
 /** 내려다볼 때 이 거리(m)를 넘으면 줄인 입체로 그린다. 옆모습 그림은 위에서 보면 누워 보인다 */
 const TOP_LITE = 55;
+/** 숄더뷰에서 보는 자리로부터 이 거리(m, 시야각 55도 기준) 안만 정밀한 모형으로 그린다. 그 밖은 같은 동작을 가벼운 모형으로 한다 */
+const NEAR_DETAIL = 48;
 /** 이벤트 대상·마왕은 이 거리 안이면 개수 한도와 상관없이 늘 상세 배우로 보인다. */
 const SPECIAL_RANGE = 3000;
 /** 빠른 공격의 앞쪽으로 몬스터를 불러 그리는 가장 먼 거리(m) */
@@ -324,6 +326,7 @@ export class MonsterView implements MonsterLookup {
       if (w) {
         if (dt > 0) w.speed += ((p.d - w.d) / dt - w.speed) * .5;
         w.d = p.d; w.x = p.x; w.halfWidth = halfWidth;
+        (w.trail ??= []).push([w.d, w.age ?? 0]);
       } else if (this.winds.length < MAX_WINDS) {
         this.winds.push({ id: p.id, ox: p.ox, oy: p.oy, bearing: p.bearing, sin: Math.sin(p.bearing), cos: Math.cos(p.bearing), d: p.d, x: p.x, halfWidth, speed: 60, since: 0, zeal: this.zeal(p.cls), cls: p.cls, alive: true });
       }
@@ -674,7 +677,7 @@ export class MonsterView implements MonsterLookup {
       }
       if (r.life) {
         const c = r.life, actor = r.actor!;
-        actor.setVisitorPose?.(c.pose, c.phase);
+        actor.setVisitorPose?.(c.pose, c.phase, c.mood === 'rage');
         actor.play(c.pose === 'sit' ? 'rest' : c.speed > 0 ? 'walk' : 'idle');
         if (c.speed > 0) actor.setWalkSpeed?.(c.speed);
         r.lastWx = m.wx; r.lastWy = m.wy;
@@ -1120,7 +1123,8 @@ export class MonsterView implements MonsterLookup {
       // 같은 거리에서도 키 큰 종과 확대 조준은 기존 단계를 더 오래 유지한다.
       const height = m.height * r.build.y * big;
       const tiny = low && distance2 > .25 * far2 * height * height;
-      const mode = marching ? (far ? 'marchLite' : 'march') : low ? (tiny ? 'distant' : 'lite') : far ? (stride ? 'walk' : 'far') : 'idle';
+      const light = !m.boss && !m.blocksRoad && (x - this.focusX) ** 2 + (y - this.focusY) ** 2 > far2 * (NEAR_DETAIL / FAR_MODEL) ** 2;
+      const mode = marching ? (far || light ? 'marchLite' : 'march') : low ? (tiny ? 'distant' : 'lite') : far ? (stride ? 'walk' : 'far') : 'idle';
       const mesh = this.mobOf(type, mode);
       mesh.geometry.attributes.eyeCell?.setX(mesh.count, eyeCell(r.build.eyes, marching));
       if (stride && far) mesh.setColorAt(mesh.count, this.walkFrame.setScalar(phase));
@@ -1223,7 +1227,7 @@ export class MonsterView implements MonsterLookup {
       this.mobOf(kind); this.mobOf(kind, 'far', true); this.mobOf(kind, 'lite');
       const lite = farMonsterModel(kind);
       if (lite) distantMonsterModel(lite);
-      if (biped(kind)) this.mobOf(kind, 'march');
+      if (biped(kind)) { this.mobOf(kind, 'march'); this.mobOf(kind, 'marchLite'); }
       if (!STAYS.has(kind)) this.flung.warm(kind);
       if (!this.pools.get(kind)?.length) this.release(kind, this.acquire(kind));
     }

@@ -14,7 +14,13 @@ export interface Road { bearing: number; reach: number; waveIn?: number; age?: n
 const SAME_ROAD = .4;
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export interface SiegeFrame { /** 자명종의 고블린이 집에 닿았다 */ pending?: boolean; cleaning: boolean; held: boolean; dragon: boolean; miner: boolean }
+/** 평소에 마물이 오는 길의 수: 최근에 뚫은 것부터 */
+const CALM_ROADS = 3;
+
+export interface SiegeFrame { /** 큰 습격이 코앞이다: 열린 길 모두에서 멀리 모여든다 */ soon?: boolean; /** 자명종의 고블린이 집에 닿았다 */ pending?: boolean; cleaning: boolean; held: boolean; dragon: boolean; miner: boolean }
+
+/** 울타리가 뚫린 동안 몰려드는 빠르기의 배수 */
+const POUR = 4;
 
 export class YardSiege {
   readonly rails = new YardRails();
@@ -61,17 +67,19 @@ export class YardSiege {
       surge = Math.max(surge, yard.surge(r));
     }
     const grow = (from: number, to: number) => from + (to - from) * surge;
-    yard.calm = !this.roads.length;
-    yard.watch = Math.round(grow(Math.min(t.watch, b.visitors.first), t.watch));
     yard.limit = Math.round(grow(t.limit[band] * .05, t.limit[band]));
     yard.others = t.others[band];
     yard.columnSize = t.column[band];
-    yard.roads = this.roads;
+    yard.holding = !!f.soon && this.horde <= 0 && !f.cleaning;
+    yard.encircle = this.horde > 0 || yard.holding;
+    // 평소에는 최근에 뚫은 길로만 오고, 큰 습격 때는 열린 길 모두에서 온다
+    yard.roads = yard.encircle ? this.roads : this.roads.slice(-CALM_ROADS);
+    yard.restless = this.horde > 0;
     // 큰 습격: 마지막에 뚫은 길만이 아니라 열린 길 모두에서 고르게 몰려온다
     const big = b.visitors.horde;
     let most = t.most[band], rate = 1;
     if (this.horde > 0) {
-      most *= big.most;
+      most *= big.most * (1 + Math.min(1, this.roads.length / 14));
       rate = big.rate;
       yard.others = 1 - 1 / Math.max(1, this.roads.length);
       yard.columnSize = Math.floor(yard.columnSize * big.column);
@@ -84,9 +92,13 @@ export class YardSiege {
     this.wait += dt;
     if (f.held || f.dragon || (this.wait < t.grace && !yard.royalAttack)) return false;
     // 무엇을 하고 있든 늘 같은 속도로 몰려온다(무리로 오면 그 수만큼 다음까지 쉰다)
+    // 울타리가 뚫리면 차례를 기다리지 않는다: 집과 남은 울타리에 자리가 있는 만큼 우르르 덤빈다
+    const places = yard.places(this.rails);
+    if (places) { most = Math.max(most, places * surge * (this.horde > 0 ? 2 : 1)); rate *= grow(1, POUR); }
     if (this.wait >= t.grace && (this.next -= dt) <= 0) this.next = yard.enlist(Math.round(grow(2, most))) ? t.every / rate / Math.max(.15, surge) * yard.sent : .5;
     this.biting = yard.bite(this.rails, dt, b.yardRadius + .9, b.houseRadius + 1.1);
     for (const i of yard.broken) { this.onRail?.(i); this.onCue?.('rail'); }
+    if (yard.broken.length) this.next = 0;      // 뚫린 틈으로 곧바로 한 떼가 밀려든다
     this.bitten = Math.max(0, this.bitten + yard.gnaw * dt - (t.mend + (f.miner ? t.dwarves : 0)) * dt);
     this.house = Math.max(0, 1 - this.bitten / (t.hold * stats.house.hp));
     if (this.biting && stats.house.spikes > 0) {
@@ -136,6 +148,12 @@ export class YardSiege {
     if (this.roads.some(r => Math.abs(bearingOff(r.bearing, b)) < SAME_ROAD)) road.bearing = was.bearing;
     if (zoneAt(road.reach, this.data) === zoneAt(was.reach, this.data)) road.waveIn = was.waveIn;
     this.roads.push(road);
+  }
+
+  /** 이 공격이 새 길을 내거나 있던 길을 더 깊이 뚫는가 */
+  digs(at: { ox: number; oy: number; bearing: number }, reach: number): boolean {
+    const x = at.ox + Math.sin(at.bearing) * reach, y = at.oy + Math.cos(at.bearing) * reach, b = Math.atan2(x, y);
+    return reach >= 15 && !peacefulAt(b, this.data) && !this.roads.some((r) => Math.abs(bearingOff(r.bearing, b)) < SAME_ROAD && Math.hypot(x, y) <= r.reach + 5);
   }
 
   /** 켜자마자: 밝혀 놓은 길 모두. 깊은 길부터 고르고 붙어 있는 것은 하나로 친다. 가장 깊은 길(비슷하면 앞길 쪽)이 맨 뒤에 온다.

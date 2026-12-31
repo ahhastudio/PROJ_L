@@ -180,6 +180,10 @@ const QUIET_SCALE = 8;
 const WALK_RESPONSE = 12;
 /** 판이 끝난 뒤 마지막 폭발을 보여 주고 결과를 띄우기까지(실제 초). */
 const LINGER_SECONDS = 1.3;
+/** 화난 마물이 길로 달려드는 것까지 보는 시간(초). 누르면 넘어간다 */
+const ANGRY_SECONDS = 2.8;
+/** 그동안 카메라가 공격이 온 길로 물러나는 거리(m): 화난 무리가 쫓아온다 */
+const ANGRY_RETREAT = 48;
 /** 합동기로 거인의 뼈를 맞혔을 때 폭발을 보여 준 뒤 고양이를 비추기까지(초) */
 const CAT_BLAST = 1.2;
 /** 하늘에서 합동기로 잡으면 이만큼 폭발을 보여 준 뒤 떨어진다(초) */
@@ -205,6 +209,10 @@ const FOE_ALERT: Record<FoeId, string> = { knights: 'Royal Knights!', allKnights
 const YARD_VIEW_SPEED = 40;
 /** 마당에서 짧게 쏜 공격의 빠르기(m/s): 검기와 화살은 쏘는 순간 빠르게 뻗는다. */
 const yardShotSpeed = (cls: ClassId): number => cls === 'archer' || cls === 'sword' ? launchRush(cls, 0, YARD_VIEW_SPEED) : YARD_VIEW_SPEED;
+/** 큰 습격이 오기 이만큼(초) 전부터 멀리 모여든다 */
+const GATHER_SECONDS = 25;
+/** 큰 습격에 나오는 마물 수의 위아래 한도. 기기가 버거워하면 그 사이에서 줄인다 */
+const CROWD_MAX = 6000, CROWD_MIN = 2200;
 /** 마당에서 날아가는 공격을 이 거리(m)까지 그린다. */
 const YARD_SEEN = 350;
 /** 동료의 공격은 카메라 곁에서 쏘므로 기본 크기로 시작해, 쏜 자리에서 이 거리(m) 사이에 제 크기로 자란다. */
@@ -319,6 +327,8 @@ interface RunState {
   /** 겨눈 왕벌을 떨어뜨린 뒤 흐른 시간(초)과, 그것이 여왕벌이었나 */
   beeT?: number;
   beesDone?: boolean;
+  /** 끝난 자리의 마물이 놀라고 화나 달려오는가. 끝나기 전에는 없다 */
+  angry?: boolean;
   /** 고양이를 깨우지 못하는 공격이 뼈를 맞혔다 */
   dozing?: boolean;
   /** 벌이 맞은 자리 */
@@ -643,6 +653,7 @@ export class Game {
         }
         return;
       }
+      if ((e.code === 'KeyQ' || e.code === 'KeyE') && this.rig.free && this.flow.mode === 'yard' && this.place.spin(e.code === 'KeyE' ? 1 : -1)) return;
       if (e.code === 'KeyM') this.toggleMap();
       else if (e.code === 'KeyC' && !e.repeat) this.toggleCodex();
       else if (e.code === 'KeyZ') this.toggleAlarm();
@@ -1374,7 +1385,9 @@ export class Game {
     const fastFlight = chasing && this.fxDt >= dt * .85;
     this.world.wonders.camp.big = this.rig.monsterScale;
     const keep = this.onCat && (mode === 'yard' || mode === 'run') ? CAT_SOLID : 0;
-    this.world.tracks.update(mode === 'yard' ? this.siege.roads : []);
+    const outdoors = mode === 'yard' || mode === 'run' || mode === 'result';
+    this.world.tracks.update(outdoors ? this.siege.roads : []);
+    this.world.bare.value = outdoors ? COLUMN_TO : 0;
     this.world.update(this.rig.focusX, this.rig.focusY, lane, fastFlight, keep,
       mode === 'yard' && this.rig.view > .3, mode === 'run' && this.beastFlight.skippable);
     this.view.lookAhead(lane, fastFlight, this.fxDt);
@@ -1637,14 +1650,51 @@ export class Game {
       if (rig.free) this.pitch = 0;
       else this.place.drop();
     }
-    if (!rig.free) return s;
+    if (!rig.free) { this.showPlacing(false); return s; }
     this.cursor = this.input.takePointer() ?? this.cursor;
     this.place.mates = this.party.heroSpots(this.mateSpots).filter((m) => m.cls !== this.stats.main);
-    const taken = this.place.frame(this.cursor, rig, s, rig.view > .8 && !this.flow.charging && !this.onCat);
+    const setting = rig.view > .8 && !this.flow.charging && !this.onCat;
+    const taken = this.place.frame(this.cursor, rig, s, setting);
+    this.showPlacing(setting);
     const at = this.cursor && this.place.ground();
     if (at) this.aim = normBearing(Math.atan2(at.x - this.stand.wx, at.y - this.stand.wy));
     if (!taken && (s.moveX || s.moveY || s.charging || s.firePressed || s.shooting || s.shootPressed || s.slots.length)) this.resumed = true;
     return taken ? { ...s, turn: 0, pitch: 0, charging: false, firePressed: false, fireReleased: false, shooting: false, shootPressed: false } : { ...s, turn: 0, pitch: 0 };
+  }
+
+  private ranged = false;
+  /** 탑뷰 배치: 아래 줄에 포탑을 늘어놓고, 다루는 동안 닿는 범위를 땅에 깐다. */
+  private showPlacing(on: boolean): void {
+    const { place, turrets } = this;
+    this.hud.placing(on, on ? turrets.turrets.map((t) => t.key) : [], place.mates.map((m) => m.cls), place.holding, place.hovered, (key) => turrets.posts.has(key as ClassId));
+    place.pads = this.hud.pads;
+    if (on && place.ranging) {
+      const now = place.holding ?? place.hovered, arcs: Arc[] = [];
+      let live: Arc | null = null;
+      for (const t of place.things()) {
+        const arc = this.yardArc(t.key, t.x, t.y, t.key === now);
+        if (arc && t.key === now) live = arc; else if (arc) arcs.push(arc);
+      }
+      this.placeRing.setArcs(arcs);
+      this.placeRing.preview(live);
+      this.ranged = true;
+    } else if (this.ranged) { this.placeRing.clear(); this.ranged = false; }
+  }
+  /** 마당의 포탑이나 동료가 닿는 범위. 자리를 정하지 않은 동료는 돌아다니며 쏘므로 들고 있을 때만 보인다. */
+  private yardArc(key: string, x: number, y: number, live: boolean): Arc | null {
+    const cls = classOf(key), item = itemOf(key), r = this.data.balance.raid.items, d = this.stats.device;
+    if (cls) {
+      const post = this.turrets.posts.get(cls);
+      if (!post && !live) return null;
+      const facing = post?.facing ?? Math.atan2(x, y), color = this.arcColor.set(this.data.balance.spectacle.colors[cls]).getHex();
+      if (cls === 'priest') return { key, kind: 'cone', x, y, facing, half: Math.PI, range: companionRange(cls, this.stats, this.data), color };
+      return { key, kind: 'bar', x: x + Math.sin(facing) * 23, y: y + Math.cos(facing) * 23, along: facing, length: 46, width: Math.max(.8, 2 * skillReach(cls, this.stats)), color };
+    }
+    const facing = this.turrets.turrets.find((t) => t.key === key)?.facing ?? 0, lv = item ? this.stats.items?.[item] ?? 1 : 1;
+    if (item === 'fan') { const fan = fanSpec(r, lv, d); return { key, kind: 'cone', x, y, facing, half: fan.half, range: fan.range, color: 0x9fe6ff }; }
+    if (item === 'sofa') return { key, kind: 'bar', x, y, along: facing + Math.PI / 2, length: this.turrets.sofaLength, width: 1.8, color: 0xffb27a };
+    const range = item === 'pillow' ? pillowSpec(r, lv, d).range : item === 'clock' ? clockSpec(r, lv, d).radius : sprinklerSpec(r, lv, d).radius;
+    return { key, kind: 'cone', x, y, facing: 0, half: Math.PI, range, color: item === 'pillow' ? 0x8fb3e8 : item === 'clock' ? 0xff8a5c : 0x5fc4ee };
   }
 
   /** 겨누는 쪽으로 뻗는 시선: 위에서 볼 때는 커서를 지난다. */
@@ -1658,10 +1708,26 @@ export class Game {
     return position(x - this.rig.focusX, y - this.rig.focusY, this.rig.free ? this.rig.viewYaw : this.viewBearing);
   }
 
+  private lag = 0;
+  /** 화면이 버거우면 큰 습격의 수를 줄이고, 여유가 돌아오면 다시 늘린다. */
+  private fitCrowd(dt: number): void {
+    const v = this.visitors;
+    if (!this.capacity) this.capacity = CROWD_MAX;
+    // 느린 프레임이 이어질 때만 줄인다(한두 번 멈칫한 것은 세지 않는다)
+    this.lag = Math.max(-10, Math.min(2, this.lag + (dt > 1 / 36 ? dt : -dt)));
+    if (this.lag >= 2 && v.count > CROWD_MIN) { this.capacity = Math.max(CROWD_MIN, Math.min(this.capacity, v.count) * .85); this.lag = 0; }
+    else if (this.lag <= -10 && this.capacity < CROWD_MAX) { this.capacity = Math.min(CROWD_MAX, this.capacity * 1.15); this.lag = 0; }
+    v.capacity = Math.round(this.capacity);
+  }
+  private capacity = 0;
+
   /** 집 둘레의 마물과 포탑 */
   private besiege(dt: number): void {
     const p = this.progress, { siege } = this;
-    if (siege.step(dt, this.visitors, this.stats, { pending: p.raidPending && !this.alarmRing, cleaning: p.cleanup.remaining > 0, held: this.raidHeld, dragon: !!p.dragon && !this.dragonDown, miner: !!p.miner })) {
+    const notice = raidNotice(p, this.data);
+    const soon = this.alarmed && (notice.state === 'soon' || notice.state === 'now') && notice.left <= GATHER_SECONDS;
+    this.fitCrowd(dt);
+    if (siege.step(dt, this.visitors, this.stats, { soon, pending: p.raidPending && !this.alarmRing, cleaning: p.cleanup.remaining > 0, held: this.raidHeld, dragon: !!p.dragon && !this.dragonDown, miner: !!p.miner })) {
       applySiege(p, unlockedClasses(p, this.data), this.data, new Rng(0x51e6e ^ Math.floor(this.playTime * 7)));
       this.save();
       this.refreshParty();
@@ -2829,13 +2895,21 @@ export class Game {
     if (staged) this.rig.rumble = this.cinema.rumble;
     if (!follow) return;
     if (sim.finished) {
-      r.linger += dt;
       const { struck } = this.cinema;
+      // 공격이 닿은 곳의 마물이 놀라고 화나서 그 길로 몰려온다
+      if (r.angry === undefined) {
+        const reach = sim.leadDistance();
+        r.angry = !struck && this.opens(r.launch) && r.launch.chargeRatio >= 1 && !r.launch.dash && r.catT === undefined && r.campT === undefined && r.beeT === undefined && !r.dragon && this.siege.digs(r.launch, reach)
+          && this.life.rouse(r.leadWx, r.leadWy, r.launch.bearing, this.data.zones.gatekeepers.find((g) => g > Math.hypot(r.leadWx, r.leadWy) - 1)) >= 5;
+        if (r.angry) this.audio.play('raidHorn', .35, 1.25);
+      }
+      if (r.angry) this.life.step(dt);
+      r.linger += dt;
       const base = !struck ? LINGER_SECONDS : r.launch.sky && !r.dragon ? 1.96 : this.data.balance.spectacle.union.lingerSeconds;
-      const linger = r.campT !== undefined ? CAMP_SECONDS + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.beeT !== undefined ? KNOCK_SECONDS + (r.beesDone ? TREE_SECONDS : 0) + FADE_OUT : r.catT !== undefined ? (r.dozing ? STIR + FADE_OUT * .5 : WAKE_SECONDS) + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.dragon ? Math.max(base, DRAGON_WATCH + .2 + (r.dragonDrop ?? 0)) : base;
+      const linger = r.angry ? Math.max(base, ANGRY_SECONDS) : r.campT !== undefined ? CAMP_SECONDS + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.beeT !== undefined ? KNOCK_SECONDS + (r.beesDone ? TREE_SECONDS : 0) + FADE_OUT : r.catT !== undefined ? (r.dozing ? STIR + FADE_OUT * .5 : WAKE_SECONDS) + (struck ? CAT_BLAST : 0) + FADE_OUT * .5 : r.dragon ? Math.max(base, DRAGON_WATCH + .2 + (r.dragonDrop ?? 0)) : base;
       // 큰 폭발은 한 번 본 뒤부터 눌러서 넘길 수 있다
       const event = r.catT !== undefined || r.campT !== undefined || r.beeT !== undefined;
-      const canSkip = struck || event || r.dragonT !== undefined;
+      const canSkip = struck || event || r.angry || r.dragonT !== undefined;
       const skipAfter = struck && !event && !r.launch.sky ? UNION_SEEN : .5;
       if (canSkip && skip && r.linger > skipAfter) r.linger = Math.max(r.linger, linger - FADE_OUT);
       if (r.linger >= linger - FADE_OUT && !this.endsStory(r) && !this.bestAhead(r)) this.blackout.close();
@@ -2985,8 +3059,8 @@ export class Game {
   }
 
   private settleShot(result: ReturnType<RunSim['result']>, run?: RunState) {
-    // 첫 길은 끝까지 모아 쏜 공격만 연다. 그 전에는 아무도 몰려오지 않는다
-    if (run && this.opens(run.launch) && (this.siege.roads.length || run.launch.chargeRatio >= 1)) {
+    // 길은 끝까지 모아 쏜 공격만 연다. 연사와 자동 공격은 아무리 멀리 가도 마물을 부르지 않는다
+    if (run && this.opens(run.launch) && run.launch.chargeRatio >= 1) {
       const blocked = run.sim.monsters.some(m => m.type === 'gatekeeper' && m.alive && Math.abs(m.d - result.distance) < .001);
       this.siege.provoke(run.launch, result.distance, blocked);
     }
@@ -3513,7 +3587,7 @@ export class Game {
 
   private chase(r: RunState, dt: number): void {
     // 인간 성의 결계에 막힌 판은 막 너머로 미끄러져 들어가지 않는다
-    const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) : 0;
+    const b = r.launch.bearing, g = r.sim.finished && !r.sim.result().ward ? endGlide(chaseView(r.speed).back, r.linger) - (r.angry ? ANGRY_RETREAT * THREE.MathUtils.smoothstep(r.linger, .7, ANGRY_SECONDS + .3) : 0) : 0;
     // 다 날고 터지면 어느 각도로 쏘았든 눈높이에서 하늘을 등지고 본다
     this.rig.climb = !r.launch.sky ? r.sim.projectiles[0] ? r.sim.projectiles[0].slope : 0 : r.sim.finished ? this.rig.climb + (SKY_END_TILT - this.rig.climb) * (1 - Math.exp(-7 * dt)) : r.sim.projectiles[0]?.slope ?? r.launch.sky.slope;
     this.rig.follow(r.leadWx + Math.sin(b) * g, r.leadWy + Math.cos(b) * g, b + this.steer * STEER_CAMERA, dt, r.leadH + (r === this.run ? this.effects.lifted * .85 : 0), r.speed, !!r.sim.union);
@@ -3580,6 +3654,7 @@ export class Game {
     // 처치 골드는 터질 때마다 이미 받았다
     const previous = this.progress.bestDistance;
     const bonus = this.settleShot(result, r);
+    if (r.angry) this.life.clear();
     r.settled = true;
     this.rapidWait = .3;      // 돌아오려고 누른 것이 곧바로 한 발이 되지 않게
     this.rapidNext = false;

@@ -5,7 +5,10 @@
 }
 .hud-clock button { position: absolute; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; pointer-events: auto; touch-action: none; }
 .hud .hud-clock .face { position: absolute; left: 0; top: 0; width: 154px; height: 171px; overflow: visible; fill: currentColor; filter: drop-shadow(1px 3px 0 rgba(29, 20, 32, .55)); }
-.hud-clock .body { fill: #d93226; }
+/* 붉은색은 고블린이 지나온 길에만 쓴다. 틀은 남색 */
+.hud-clock .body { fill: #4a62b8; }
+.hud-clock .lit { fill: #86a3f0; }
+.hud-clock .dim { fill: #2a2856; }
 
 .hud-clock .track { fill: none; stroke: #fff4cb; stroke-width: 7; }
 .hud-clock .trail { fill: none; stroke: #ff2a22; stroke-width: 7.5; stroke-linecap: butt; }
@@ -34,7 +37,6 @@
 .hud-raid { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .hud .hud-raid svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .hud-raid > span { position: absolute; pointer-events: none; }
-.hud-raid:not(.armed) .hud-alarm { display: none; }
 .hud-clock .hud-alarm { top: -3px; left: 60px; width: 34px; height: 27px; z-index: 3; }
 .hud-alarm .hud-key {
   position: absolute; inset: 0 2px 5px; box-sizing: border-box; border: 2.6px solid #271728;
@@ -42,7 +44,12 @@
   border-radius: 9px 9px 6px 6px; box-shadow: 0 2px #271728;
   color: #271728; font: 1000 15px/17px system-ui,sans-serif; text-shadow: 0 1px #fff4bb;
 }
-.hud-clock.off .hud-alarm .hud-key { background: #bbc6d9; top: 3px; bottom: 2px; box-shadow: inset 0 2px #73819a; }
+/* 남은 길의 화살표 */
+.ways path { fill: none; stroke: #a8501f; stroke-width: 2.4; }
+.ways .past, .ways.hud-off { display: none; }
+.hud-clock .hud-alarm.locked { cursor: default; }
+.hud-alarm.locked .hud-key { color: #27172880; }
+:is(.hud-clock.off .hud-alarm, .hud-alarm.locked) .hud-key { background: #bbc6d9; top: 3px; bottom: 2px; box-shadow: inset 0 2px #73819a; }
 .hud-raid .hud-call { inset: 0; }
 .hud-call .hud-key:not(:empty) {
   position: absolute; left: 50%; top: 154px; transform: translateX(-50%); padding: 1px 5px;
@@ -62,6 +69,8 @@
 .hud-raid .note { position: absolute; font-size: 15px; z-index: 4; animation: clock-note .8s ease-out forwards; }
 .hud-clock.soon .track { stroke: #ffde74; }
 .hud-clock.ring .body { fill: #ff8024; }
+.hud-clock.ring .lit { fill: #ff9465; }
+.hud-clock.ring .dim { fill: #732038; }
 
 .hud-clock.off .face { filter: saturate(.4) drop-shadow(0 3px #26132088); }
 .hud-clock button:not(.gob):active:not(:disabled) { translate: 0 2px; }

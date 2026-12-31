@@ -119,6 +119,8 @@ export function soften(guests: readonly Guest[], dt: number): void {
   }
 }
 
+/** 길의 행렬에서는 집이 이만큼(m) 가까워질 때까지 타고 온다 */
+const QUEUE_OFF = 30;
 function fling(g: Guest): void { g.mount = g.mountBody = null; g.toss = 0; g.tossFrom = g.hop; g.stride = Math.max(g.stride, 8); }
 
 /** 탄 몸을 태운 몸 위로 옮긴다. 다 왔거나 태운 몸이 놀라면 앞으로 훌쩍 내던져지고, 태운 몸이 쓰러지면 한 층 내려앉거나 떨어진다. */
@@ -138,8 +140,8 @@ export function carry(guests: readonly Guest[], dt: number, time: number, notice
       root.loaded = time;
       notice(g);
       const scared = (p: string) => p === 'startle' || p === 'flee';
-      if (scared(g.pose) || scared(root.pose) || (root.pose === 'wait' && root.delay <= 0)
-        || (root.range - root.home < (root.raider ? 1.6 : STEP_OFF) && root.brace <= 0)) { fling(g); continue; }
+      if (scared(g.pose) || scared(root.pose) || (root.queued ? root.range < QUEUE_OFF : (root.pose === 'wait' && root.delay <= 0)
+        || (root.range - root.home < (root.raider ? 1.6 : STEP_OFF) && root.brace <= 0))) { fling(g); continue; }
       const wolf = root.monster.type === 'wolf', seat = wolf ? SADDLE : SHOULDERS * level;
       g.perch = g.perch < 0 ? seat : g.perch + (seat - g.perch) * (1 - Math.exp(-9 * dt));
       // 위로 갈수록 크게 휘청인다

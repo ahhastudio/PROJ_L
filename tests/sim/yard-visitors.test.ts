@@ -29,12 +29,20 @@ function volley(v: YardVisitors, chargeRatio: number, bearing = 0): number {
   return kills;
 }
 
+/** 앞길을 연 마당: 그 길로만 몰려온다 */
+function opened(props: ConstructorParameters<typeof YardVisitors>[1] = [], w?: Population): YardVisitors {
+  const v = new YardVisitors(data, props, w);
+  v.roads = [{ bearing: 0, reach: 300 }];
+  v.columnSize = 480;
+  return v;
+}
+
 describe('마당 밖 고블린', () => {
-  it('정면에 더 많이 모이고 사방을 같은 간격으로 둘러싸지 않는다', () => {
+  it('길이 난 정면으로만 모이고 다른 쪽에는 이탈한 몇 마리뿐이다', () => {
     const tree = { wx: 30 * Math.sin(.6), wy: 30 * Math.cos(.6), radius: 3 };
-    const v = new YardVisitors(data, [tree]);
-    expect(live(v).length).toBeGreaterThan(60);
-    // 처음에는 바깥쪽에만 드문드문 있고, 시간이 지나며 집 앞으로 모인다
+    const v = opened([tree]);
+    // 처음에는 이탈한 고블린 몇 마리만 있고, 길이 열리면 그 길로 모인다
+    expect(live(v).length).toBe(data.balance.visitors.first);
     advance(v, 90);
     let closest = Infinity, gap = Infinity;
     for (const g of live(v)) {
@@ -48,14 +56,13 @@ describe('마당 밖 고블린', () => {
     const bearingOf = (g: { monster: { wx: number; wy: number } }) => Math.atan2(g.monster.wx, g.monster.wy);
     const front = live(v).filter(g => Math.abs(bearingOf(g)) < .18).length;
     expect(front).toBeGreaterThan(30);
-    // 길이 없는 쪽에는 정면보다 드문드문 온다
     const flank = live(v).filter(g => Math.abs(bearingOf(g)) > 1.3).length;
-    expect(front / .36).toBeGreaterThan(flank / (2 * (Math.PI - 1.3)));
+    expect(flank).toBeLessThanOrEqual(data.balance.visitors.first);
   });
 
   it('무리가 모인 뒤에는 정면을 대충 겨눠도 한 발에 여러 마리가 맞는다', () => {
     const results: Record<string, number> = {};
-    const gathered = () => { const v = new YardVisitors(data); advance(v, 90); return v; };
+    const gathered = () => { const v = opened(); advance(v, 90); return v; };
     for (const [name, ratio] of [['tap', data.balance.input.rapid.ratio], ['auto', .7], ['full', 1]] as const) {
       results[name] = volley(gathered(), ratio);
       results[name + ' off 4°'] = volley(gathered(), ratio, .07);
@@ -66,13 +73,27 @@ describe('마당 밖 고블린', () => {
     expect(results['full off 4°']).toBeGreaterThanOrEqual(10);
     // 강화 없는 검은 짧게 치면 한 마리(위력 = 만충 × max(0.2, 차지 비율))
     expect(results.tap).toBeGreaterThanOrEqual(1);
-  });
+  }, 60_000);
+
+  it('울타리에 붙을 자리가 없는 뒷줄은 기다리다 지쳐 자고, 울타리가 뚫리거나 큰 습격이 오면 일어난다', () => {
+    const v = opened();
+    v.columnSize = 200;
+    advance(v, 100);
+    const asleep = () => live(v).filter(g => g.pose === 'sleep');
+    expect(asleep().length).toBeGreaterThan(20);
+    expect(asleep().filter(g => g.range < data.balance.yardRadius + 7).length).toBeLessThanOrEqual(data.balance.visitors.first);
+    v.restless = true;
+    advance(v, .5);
+    expect(asleep().length).toBeLessThanOrEqual(data.balance.visitors.first);
+  }, 60_000);
 
   it('모인 뒤 각자 놀다가 순차적으로 잠들고 조준한 쪽만 놀라 도망간다', () => {
-    const v = new YardVisitors(data);
+    const v = opened();
     advance(v, 80);
-    const poses = new Set(live(v).map(g => g.pose));
-    for (const pose of ['wait', 'sit', 'sleep', 'chat', 'taunt', 'walk'] as const) expect(poses.has(pose)).toBe(true);
+    v.truce = true;      // 집을 치우는 동안에는 덤비지 않고 논다
+    const poses = new Set<string>();
+    for (let t = 0; t < 8; t++) { advance(v, 1); for (const g of live(v)) poses.add(g.pose); }
+    for (const pose of ['wait', 'sit', 'sleep', 'chat'] as const) expect(poses.has(pose)).toBe(true);
     const sleeping = () => live(v).filter(g => g.pose === 'sleep');
     advance(v, 1, false, true);
     const early = sleeping().length;
@@ -88,7 +109,7 @@ describe('마당 밖 고블린', () => {
   });
 
   it('짧게 쏜 뒤 연사해도 놀람을 반복하지 않고 발사 추적 중에도 계속 달아난다', () => {
-    const v = new YardVisitors(data);
+    const v = opened();
     advance(v, 80);
     v.onAttack(0, 11.5, 0);
     const startled = live(v).filter(g => g.pose === 'startle');
@@ -106,13 +127,13 @@ describe('마당 밖 고블린', () => {
   });
 
   it('자동 공격과 수동 공격이 겹쳐도 처치와 골드는 한 번만 발생한다', () => {
-    const v = new YardVisitors(data);
+    const v = opened();
     advance(v, 65);
     const p = newProgress(), stats = computeStats(p, data);
     const targets = (bearing: number) => corridorMonsters(1, 0, 11.5, bearing, data, p, v.targets());
     expect(targets(Math.PI).some(m => m.visitor)).toBe(false);
     const makeRun = (chargeRatio: number) => new RunSim(data, stats, targets(0), { ox: 0, oy: 11.5, bearing: 0, chargeRatio, pitch: 0 });
-    const runs = [makeRun(.7), makeRun(1)];
+    const runs = [makeRun(.7), makeRun(1)], stood = new Set(live(v));
     const killed: string[] = [];
     let reward = 0;
     for (let frame = 0; frame < 115; frame++) {
@@ -126,16 +147,16 @@ describe('마당 밖 고블린', () => {
         }
       }
     }
-    const dead = v.guests.filter(g => !g.monster.alive && g.monster.maxHp > 1);
+    const dead = v.guests.filter(g => stood.has(g) && !g.monster.alive);
     expect(dead.length).toBeGreaterThanOrEqual(10);
     expect(killed.sort()).toEqual(dead.map(g => g.monster.key).sort());
     expect(reward).toBeCloseTo(dead.reduce((n, g) => n + g.monster.gold * stats.goldMult, 0));
-    expect(runs[0].leadDistance()).toBeGreaterThan(10);
+    expect(runs[0].leadDistance()).toBeGreaterThan(8);
     expect(targets(0).some(m => killed.includes(m.key))).toBe(false);
   });
 
   it('앞이 비면 뒤에서 쉬던 손님이 집 쪽 빈자리로 당겨 선다', () => {
-    const v = new YardVisitors(data);
+    const v = opened();
     advance(v, 60);
     const near = data.balance.yardRadius + 12;
     for (const g of live(v)) if (g.home < near) g.monster.alive = false;
@@ -146,11 +167,11 @@ describe('마당 밖 고블린', () => {
     // 옮긴 손님은 새 자리까지 걸어와 선다(먼 바깥쪽에서 오는 손님이 걸어올 시간을 준다)
     advance(v, 30);
     expect(moved.filter(g => Math.abs(g.range - g.home) < .05).length).toBeGreaterThan(moved.length / 2);
-  });
+  }, 60_000);
 });
 
 describe('새 게임 시작 화면', () => {
-  it('손님은 울타리 밖부터 바깥쪽에 드문드문, 들판 무리는 그 너머에 그대로 있다', () => {
+  it('집 근처에는 이탈한 고블린 몇 마리뿐이고, 무리는 첫 결계 가까이에 몰려 있다', () => {
     const w = new Population(data), v = new YardVisitors(data, [], w);
     const guests = live(v).map(g => Math.hypot(g.monster.wx, g.monster.wy));
     const field: number[] = [];
@@ -159,31 +180,31 @@ describe('새 게임 시작 화면', () => {
     }
     const within = (r: number) => [...guests, ...field].filter(d => d <= r).length;
     expect(Math.min(...guests)).toBeGreaterThan(data.balance.yardRadius);
-    expect(within(50)).toBeLessThan(120);
-    expect(guests.length).toBeGreaterThanOrEqual(data.balance.visitors.first);
+    expect(guests.length).toBe(data.balance.visitors.first);
+    expect(live(v).every(g => g.monster.type === 'goblin')).toBe(true);
     expect(Math.max(...guests)).toBeLessThanOrEqual(ARRIVAL_RANGE);
-    expect(within(100)).toBeLessThan(320);
-    // 먼 곳의 밀도는 줄이지 않는다
-    expect(within(150)).toBeGreaterThan(1000);
+    expect(within(100)).toBe(guests.length);
+    // 결계 안쪽에 사는 수는 줄이지 않는다
+    expect(within(150)).toBeGreaterThan(600);
     expect(within(200)).toBeGreaterThan(2700);
   });
 
-  it('시작하자마자 강화 없는 풀 차지 한 발에 열 마리 안팎이 맞는다', () => {
+  it('시작하자마자 강화 없는 풀 차지 한 발에 대여섯 마리 넘게 맞는다', () => {
     for (const bearing of [0, .07, -.3, .6]) {
       const w = new Population(data), v = new YardVisitors(data, [], w), p = newProgress();
       const run = new RunSim(data, computeStats(p, data), corridorMonsters(1, 0, 11.5, bearing, data, p, v.targets(), w, 0, 400),
         { ox: 0, oy: 11.5, bearing, chargeRatio: 1, pitch: 0 });
       let kills = 0;
       for (let frame = 0; frame < 900 && !run.finished; frame++) for (const e of run.step(1 / 60)) if (e.type === 'kill') kills++;
-      expect(kills).toBeGreaterThanOrEqual(8);
+      expect(kills).toBeGreaterThanOrEqual(5);
     }
   });
 });
 
 describe('들판에서 걸어오는 무리', () => {
-  it('96마리를 넘어서도 쌓이고, 새 손님은 들판에서 보이던 자리에서 한두 마리씩 출발한다', () => {
+  it('96마리를 넘어서도 쌓이고, 새 손님은 들판에서 보이던 자리에서 출발한다', () => {
     const w = new Population(data);
-    const v = new YardVisitors(data, [], w);
+    const v = opened([], w);
     const first = live(v).length;
     let arrivals = 0, far = 0;
     for (let t = 0; t < 240; t++) {
@@ -209,7 +230,7 @@ describe('들판에서 걸어오는 무리', () => {
 
   it('묶음마다 한 마리씩 남아도 빈자리를 채우고, 이미 날아간 공격이 새 손님을 대신 맞히지 않는다', () => {
     const w = new Population(data);
-    const v = new YardVisitors(data, [], w);
+    const v = opened([], w);
     const stats = computeStats(newProgress(), data);
     for (let i = 0; i < 1800; i++) {
       w.step(.1, false);
@@ -243,7 +264,7 @@ describe('들판에서 걸어오는 무리', () => {
 
   it('저장하고 다시 불러와도, 습격을 치른 뒤에도 마당과 세계의 생존 수가 일치한다', () => {
     const w = new Population(data);
-    const v = new YardVisitors(data, [], w);
+    const v = opened([], w);
     for (let i = 0; i < 600; i++) {
       w.step(1, false);
       v.step(1, 0, 11.5, 0, false, false);
@@ -255,17 +276,18 @@ describe('들판에서 걸어오는 무리', () => {
     expect(raid.ids.some(id => ids.includes(id))).toBe(false);
     w.standDown();
     expect(sum(w.census(guests(), []).bins)).toBe(w.remaining);
-    const saved = JSON.parse(JSON.stringify(w.save(guests(), v.saveTroops())));
+    const saved = { ...JSON.parse(JSON.stringify(w.save(guests(), v.saveTroops()))), columns: v.saveColumns(), roads: v.roads };
     const restored = new Population(data, saved);
     const again = new YardVisitors(data, [], restored, saved);
     expect(live(again).map(g => g.monster.worldId)).toEqual(ids);
     expect(restored.remaining).toBe(w.remaining);
     expect(ids.every(id => !restored.inField(id!))).toBe(true);
     expect(sum(restored.census(again.guests.map(g => g.monster), []).bins)).toBe(restored.remaining);
-    // 예전 저장(두 마리씩 96자리, 무리 정보 없음)도 모두 살려 온다.
-    const legacy = { ...saved, yard: saved.yard.filter((e: [number, number]) => e[0] >= 0).slice(0, 96), troops: undefined };
+    // 길 기록이 없는 예전 저장의 손님은 들판으로 돌아가고 몇 마리만 남는다. 죽은 것으로 세지 않는다.
+    const legacy = { ...saved, yard: saved.yard.filter((e: [number, number]) => e[0] >= 0).slice(0, 96), troops: undefined, roads: undefined, columns: undefined };
     const old = new Population(data, legacy);
-    expect(live(new YardVisitors(data, [], old, legacy)).length).toBe(96);
+    expect(live(new YardVisitors(data, [], old, legacy)).length).toBe(data.balance.visitors.first);
+    expect(old.remaining).toBe(w.remaining);
   }, 120_000);
 });
 

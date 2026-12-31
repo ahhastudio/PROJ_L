@@ -21,19 +21,18 @@ export interface BuffBoxRules {
 export interface RapidTuning { gap: number[]; magazine: number[]; reload: number[]; settle: number; ratio: number; most: number }
 /** 큰 습격: 자명종의 고블린이 집에 닿으면 seconds초 동안 열린 길 모두에서 평소보다 most배까지 한꺼번에, rate배 빠르게 덤비고 행렬도 column배로 길어진다. */
 export interface HordeTuning { on: boolean; seconds: number; most: number; rate: number; column: number }
-/** 집 앞에 모이는 마물. near m 안에 crowd마리가 찰 때까지 gap[0]초에 한 마리꼴로 서둘러 온다. */
+/** 집 앞에 모이는 마물. first: 무리에서 이탈해 openingFrom m 밖을 어슬렁거리는 고블린 수. near m 안에 crowd마리가 찰 때까지 gap[0]초에 한 마리꼴로 서둘러 온다. */
 export interface VisitorTuning {
   horde: HordeTuning;
   first: number; openingFrom: number; reach: number; near: number; crowd: number; press: number;
   gap: [number, number]; run: [number, number]; walk: [number, number]; delay: number;
   /** 목말 탑, 늑대 기수, 자꾸 구르는 고블린의 몫 */
   tower: number; riders: number; clumsy: number;
-  mix: Record<string, number>;
   /** 개척한 길마다 보내는 무리의 간격(초), 수, 구역별 포탑 내구도와 울타리·집 공격력 */
   wave: { every: number; size: number; armor: Record<string, number>; damage: Record<string, number> };
   /** 집을 때리는 마물. most·others·limit는 용사 수(1..4)마다 */
   /** home.ramp: 길이 열린 뒤 적이 다 몰려올 때까지 조금씩 느는 시간(초) */
-  home: { ramp: number; every: number; most: number[]; others: number[]; limit: number[]; column: number[]; watch: number; rail: number; rebuild: number;
+  home: { ramp: number; every: number; most: number[]; others: number[]; limit: number[]; column: number[]; rail: number; rebuild: number;
     hold: number; mend: number; grace: number; dwarves: number; tidy: number; turret: number };
 }
 

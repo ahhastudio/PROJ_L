@@ -104,7 +104,7 @@ export function buildGround(stage: Stage, data: GameData): void {
 }
 
 /** 울타리 문에서 마왕성까지 북쪽 흙길(문 앞은 좁고 곧 roadHalf로 넓어진다). 가장자리는 진한 흙, 가운데 바퀴 자국. */
-export function buildRoad(stage: Stage, data: GameData): THREE.Mesh {
+export function buildRoad(stage: Stage, data: GameData, bare = { value: 0 }): THREE.Mesh {
   const half = data.balance.roadHalf;
   const start = data.balance.yardRadius;
   const end = data.zones.demonLordAt - 20;
@@ -147,7 +147,7 @@ export function buildRoad(stage: Stage, data: GameData): THREE.Mesh {
   geo.setIndex(index);
   geo.computeVertexNormals();
   if (ILLUSTRATED) geo.setAttribute('roadSide', new THREE.BufferAttribute(Float32Array.from({ length: positions.length / 3 }, (_, i) => u[i % cols]), 1));
-  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road', stage.breeze));
+  const mesh = new THREE.Mesh(geo, groundDetail(toonMaterial(0xffffff, { vertexColors: true }), 'road', stage.breeze, bare));
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   stage.origin.add(mesh);

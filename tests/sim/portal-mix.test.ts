@@ -39,7 +39,8 @@ describe('포탈 증원의 종 구성', () => {
     const w = new Population(data);
     w.portalSpeed = 40;
     const v = new YardVisitors(data, [], w);
-    expect(v.guests.filter(g => g.monster.alive).some(g => g.monster.type !== 'goblin')).toBe(true);
+    v.roads = [{ bearing: 0, reach: 300 }];
+    v.columnSize = 480;
     for (let t = 0; t < 900; t++) { w.step(1, false); v.step(1, 0, 11.5, 0, false, false); }
     const guests = v.guests.filter(g => g.monster.alive);
     const mixed = guests.filter(g => g.monster.type !== 'goblin');
@@ -48,7 +49,7 @@ describe('포탈 증원의 종 구성', () => {
       expect(g.monster.maxHp).toBeLessThanOrEqual(monsterHp(g.monster.type, 78, data) * data.balance.field.hp + 1e-9);
       expect(g.monster.demonic).toBe(data.monsters[g.monster.type].demonic);
     }
-    const saved = JSON.parse(JSON.stringify(w.save(v.guests.map(g => g.monster), v.saveTroops())));
+    const saved = { ...JSON.parse(JSON.stringify(w.save(v.guests.map(g => g.monster), v.saveTroops()))), columns: v.saveColumns(), roads: v.roads };
     const w2 = new Population(data, saved);
     const v2 = new YardVisitors(data, [], w2, saved);
     const pick = (y: YardVisitors) => y.guests.filter(g => g.monster.alive).map(g => [g.monster.worldId, g.monster.type, g.monster.maxHp, g.monster.gold]);

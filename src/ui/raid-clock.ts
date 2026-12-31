@@ -1,4 +1,4 @@
-// 왼쪽 위의 자명종: 글자판이 미니맵이고 종이 확대·축소 단추다. 고블린이 집 체력 바 쪽에서 출발해 한 바퀴 돌고(닿으면 습격),
+// 왼쪽 위의 자명종: 글자판이 미니맵이고 종이 확대·축소 단추다. 고블린이 12시에서 떠나 한 바퀴 돌아 12시에 닿으면 습격이고,
 // 검기로 때리면 화나서 1분만큼 뛰어온다. 바로 아래 칸은 집의 남은 힘이다. 마당에서는 마우스가 조준에 잡히므로 모든 단추에 키가 있다.
 import { bindAria, tr } from '../i18n';
 import type { RaidNotice } from '../sim/progress';
@@ -26,9 +26,8 @@ const WAVE = `<svg viewBox="0 0 44 38"><path d="M20 5h20M14 19h28M20 33h20" stro
 const POP = '<svg viewBox="0 0 40 24"><path d="M20 1l3 7 8-3-4 7 7 5-9 0-2 6-5-5-8 3 3-7-7-5 8-1z" fill="#ffc93a"/></svg>';
 /** 글자판의 가운데와 테두리의 반지름, 검기가 시작하는 자리(시계 좌표, px) */
 const UNIT = 154 / 204, HUB = [102 * UNIT, 126 * UNIT] as const, RIM = 83 * UNIT, SWORD = HUB;
-/** 고블린이 있는 방위(도, 위가 0, 시계 방향): 집 체력 바의 방패 쪽에서 출발한다 */
-const START = 215;
-const rimTurn = (fill: number): number => START + 360 * Math.max(0, Math.min(1, fill));
+/** 고블린이 있는 방위(도, 위가 0, 시계 방향): 12시에서 떠나 한 바퀴 돌아 12시에 닿는다 */
+const rimTurn = (fill: number): number => 360 * Math.max(0, Math.min(1, fill));
 const onRim = (deg: number): [number, number] => [HUB[0] + Math.sin(deg * Math.PI / 180) * RIM, HUB[1] - Math.cos(deg * Math.PI / 180) * RIM];
 /** 휘두르는 시간과 검기가 닿는 시간(초) */
 const SWING = .07, HIT = .2;
@@ -54,6 +53,7 @@ export class RaidClock {
   readonly el = document.createElement('div');
   private readonly map: Minimap;
   private readonly trail: Element;
+  private readonly ways: Element;
   private readonly target: HTMLElement;
   private readonly targetName: HTMLElement;
   private readonly targetFar: HTMLElement;
@@ -79,7 +79,10 @@ export class RaidClock {
     this.el.innerHTML = FACE;
     parent.append(this.el);
     this.trail = this.el.querySelector('.trail')!;
-    this.trail.setAttribute('transform', `rotate(${START - 90} 102 126)`);
+    this.trail.setAttribute('transform', 'rotate(-90 102 126)');
+    // 남은 길의 화살표가 도는 쪽을 가리킨다
+    this.ways = this.el.querySelector('.ways')!;
+    this.ways.innerHTML = [1, 2, 3, 4, 5].map(i => `<path transform="rotate(${rimTurn((i - .25) / 6)} 102 126)" d="M100 40l4 3-4 3"/>`).join('');
     this.map = new Minimap(this.el, cfg.maxDistance, cfg.sectors);
     this.map.el.addEventListener('click', () => cfg.onMap?.());
     this.bells = ([['minus', 'Zoom out', -1], ['plus', 'Zoom in', 1]] as const).map(([cls, label, step]) =>
@@ -89,8 +92,9 @@ export class RaidClock {
     this.targetName = this.target.querySelector('b')!;
     this.targetFar = this.target.querySelector('em')!;
     this.targetTurn = this.target.querySelector('i')!;
+    // 꼭지는 늘 보인다. 첫 습격을 치르기 전에는 잿빛이다
+    this.alarm = button('hud-alarm', 'Raid alarm', this.el, () => cfg.onAlarm?.());
     this.road = add('div', 'hud-raid hud-off', this.el);
-    this.alarm = button('hud-alarm', 'Raid alarm', this.road, () => cfg.onAlarm?.());
     this.alarm.setAttribute('aria-keyshortcuts', 'Z');
     add('span', 'hud-key', this.alarm).textContent = 'Z';
     const call = add('span', 'hud-call', this.road);
@@ -149,6 +153,11 @@ export class RaidClock {
     this.run(n?.fill ?? 0, dt);
     const gone = n && n.state !== 'off' ? this.pos ?? 0 : 0;
     this.trail.setAttribute('stroke-dasharray', `${gone.toFixed(4)} 1`);
+    this.ways.classList.toggle('hud-off', !n);
+    for (const [i, e] of [...this.ways.children].entries()) e.classList.toggle('past', (i + .75) / 6 < (this.pos ?? 0) + .05);
+    this.alarm.classList.toggle('hud-off', v.phase !== 'yard');
+    this.alarm.classList.toggle('locked', !a);
+    if (this.alarm.disabled === !!a) this.alarm.disabled = !a;
   }
 
   /** 집의 남은 힘. 맞으면 움찔하고, 무너져 치우는 동안에는 고쳐진 만큼 찬다. */

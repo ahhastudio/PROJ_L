@@ -309,6 +309,12 @@ function overControl(target: EventTarget | null | undefined): boolean {
   return typeof el?.closest === 'function' && !!el.closest(HUD_CONTROL);
 }
 
+/** 탑뷰에서 끌어다 놓는 칸(영웅·포탑) 위인가. */
+function overPad(target: EventTarget | null | undefined): boolean {
+  const el = target as { closest?: (sel: string) => unknown } | null | undefined;
+  return typeof el?.closest === 'function' && !!el.closest('[data-pad]');
+}
+
 const PREVENT_KEYS = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 /**
@@ -570,6 +576,11 @@ export class Input {
   /** 캔버스 밖(HUD 패널 등)에서 누른 마우스는 차지하지 않지만 버튼 상태는 맞춰 둔다. */
   private onWindowDown(e: AnyEvent): void {
     if (e.pointerType === 'touch' || e.target === this.target) return;
+    if (this.freeCursor && !this.suspended && overPad(e.target)) {
+      this.pointer = { x: e.clientX ?? 0, y: e.clientY ?? 0 };
+      this.applyMouseButtons(e.buttons ?? 0, true);
+      return;
+    }
     this.mouseButtons = e.buttons ?? 0;
   }
 
@@ -590,7 +601,7 @@ export class Input {
     else if (!this.usingTouch) this.mouseX = overControl(e.target) ? null : e.clientX ?? null;
     if (this.freeCursor && !this.locked) this.pointer = { x: e.clientX ?? 0, y: e.clientY ?? 0 };
     // 잠금 중에는 이벤트가 캔버스로 오므로 캔버스에서 시작한 누름으로 본다
-    this.applyMouseButtons(e.buttons ?? 0, this.locked || e.target === this.target);
+    this.applyMouseButtons(e.buttons ?? 0, this.locked || e.target === this.target || (this.freeCursor && overPad(e.target)));
   }
 
   /** 떼기는 포인터 종류가 아니라 배정된 pointerId로 가른다: 터치 버튼을 마우스·펜으로 눌렀어도 손가락처럼 끝난다. */

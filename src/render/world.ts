@@ -34,6 +34,8 @@ export class World {
   private readonly stage: Stage;
   private readonly road: THREE.Mesh;
   readonly tracks: MarchRoads;
+  /** 집에서 이 거리(m)까지는 북쪽 큰길을 그리지 않는다. 마당에서는 공격이 길을 낸 뒤에야 땅이 벗겨진다. */
+  readonly bare = { value: 0 };
   private landscape: ReturnType<typeof raidLandscape> | null = null;
   private readonly data: GameData;
   private readonly atmosphere: Atmosphere;
@@ -80,7 +82,7 @@ export class World {
     this.weights = new Weights(data);
     this.atmosphere = new Atmosphere(stage);
     buildGround(stage, data);
-    this.road = buildRoad(stage, data);
+    this.road = buildRoad(stage, data, this.bare);
     this.tracks = new MarchRoads(data.balance.yardRadius, stage.breeze);
     stage.origin.add(this.tracks.mesh);
     this.field = stage.layer();

@@ -4,7 +4,7 @@ import { GAME_DATA } from '../../src/sim/data';
 import type { Visitor } from '../../src/sim/yard-visitors';
 import type { Monster, Projectile } from '../../src/sim/types';
 import { createActor } from '../../src/render/assets';
-import { MarchRoads } from '../../src/render/march-roads';
+import { MarchRoads, trodden } from '../../src/render/march-roads';
 import { MonsterView } from '../../src/render/monster-view';
 import { monsterBuild, STANDARD_BUILD } from '../../src/render/monster-build';
 import { Population } from '../../src/sim/population';
@@ -287,19 +287,19 @@ it('높이서 내려다볼 때는 화면 끝까지 빠짐없이, 누운 그림�
   const stage = stageForTest(), pop = new Population(GAME_DATA), view = new MonsterView(stage, GAME_DATA, undefined, 0);
   view.population = pop;
   view.setField(1, []);
-  view.update(0, 0, .02);      // 아래에서 듬성듬성 불러 둔 뒤에 올라간다
+  view.update(0, 160, .02);      // 아래에서 듬성듬성 불러 둔 뒤에 올라간다
   const count = () => stage.origin.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible);
   stage.camera.position.set(0, 150, 18);
   stage.camera.lookAt(0, 0, 0);
   stage.camera.updateMatrixWorld();
-  view.update(0, 0, .02); view.update(0, 0, .02);
+  view.update(0, 160, .02); view.update(0, 160, .02);
   const shadows = count().find(m => m.name === 'crowd-shadows')!;
   const drawn = count().filter(m => m !== shadows);
   expect(shadows.count).toBeGreaterThan(0);
   expect(drawn.some((m) => /-far|-walk/.test(m.name))).toBe(false);
   let there = 0;
   const cs = GAME_DATA.balance.cellSize, reach = Math.ceil(100 / cs);
-  for (let x = -reach; x < reach; x++) for (let y = -reach; y < reach; y++) pop.cellMembers(x, y, (_id, wx, wy) => { if (Math.abs(wx) < 75 && Math.abs(wy) < 75) there++; });
+  for (let x = -reach; x < reach; x++) for (let y = -reach; y < reach + 3; y++) pop.cellMembers(x, y, (_id, wx, wy) => { if (Math.abs(wx) < 75 && Math.abs(wy - 160) < 75) there++; });
   expect(there).toBeGreaterThan(5);
   expect(drawn.reduce((n, m) => n + m.count, 0)).toBeGreaterThanOrEqual(there);
   const matrix = new THREE.Matrix4();
@@ -319,24 +319,38 @@ it('높이서 내려다볼 때는 화면 끝까지 빠짐없이, 누운 그림�
   expect(checked).toBe(10);
   stage.camera.position.set(0, 3, 6);
   stage.camera.updateMatrixWorld();
-  view.update(0, 0, .02);
+  view.update(0, 160, .02);
   expect(shadows.visible).toBe(false);
 });
 
-it('개척한 방향에만 길을 덧그리고 방위와 거리가 같으면 지오메트리를 다시 만들지 않는다', () => {
+it('개척한 방향의 땅만 벗기고 방위와 거리가 같으면 지오메트리를 다시 만들지 않는다', () => {
   const roads = new MarchRoads(14), north = { bearing: 0, reach: 300 }, east = { bearing: Math.PI / 2, reach: 100 };
-  roads.update([north]);
+  roads.update([]);
   expect(roads.mesh.visible).toBe(false);
-  roads.update([north, east]);
+  roads.update([east]);
   expect(roads.mesh.visible).toBe(true);
   const geo = roads.mesh.geometry;
   geo.computeBoundingBox();
-  expect(geo.boundingBox!.min.x).toBeCloseTo(14);
-  expect(geo.boundingBox!.max.x).toBeCloseTo(100);
-  roads.update([{ ...north }, { ...east }]);
+  expect(geo.boundingBox!.min.x).toBeGreaterThan(10);
+  expect(geo.boundingBox!.max.x).toBeGreaterThan(80);
+  expect(geo.boundingBox!.max.x).toBeLessThanOrEqual(100);
+  roads.update([{ ...east }]);
   expect(roads.mesh.geometry).toBe(geo);
+  // 정면도 뚫은 뒤에는 다른 길과 똑같이 벗겨진다
+  roads.update([north, east]);
+  roads.mesh.geometry.computeBoundingBox();
+  expect(roads.mesh.geometry.boundingBox!.min.z).toBeLessThan(-150);
   roads.update([]);
   expect(roads.mesh.visible).toBe(false);
+});
+
+it('옆 길까지 열리면 그 사이 들판도 닳고, 혼자인 길과 왕국 쪽은 옆이 멀쩡하다', () => {
+  const a = { bearing: 0, end: 192 }, b = { bearing: .45, end: 192 };
+  expect(trodden([a], 0, 60)).toBeCloseTo(1);
+  expect(trodden([a], .225, 90)).toBe(0);
+  expect(trodden([a, b], .225, 90)).toBeGreaterThan(.35);
+  expect(trodden([a, b], .225, 90)).toBeLessThan(trodden([a, b], 0, 90));
+  expect(trodden([a, b], Math.PI, 40)).toBe(0);
 });
 
 it('악마의 뿔이 카메라를 덮으면 그 몸만 숨기고 멀어지면 다시 보인다', () => {

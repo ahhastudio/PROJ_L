@@ -26,14 +26,15 @@ export const FACE = `<svg class="face" viewBox="0 0 204 226" aria-hidden="true">
     ${bell(false)}${bell(true)}
   </g>
   <circle class="body" cx="102" cy="126" r="96" />
-  <path d="M10 130a92 92 0 0 1 184 0A94 94 0 0 0 10 130" fill="#ff9465" stroke="none"/>
-  <path d="M9 139a94 94 0 0 0 186-1 99 99 0 0 1-186 1" fill="#732038" stroke="none"/>
-  <path d="M16 94Q23 73 44 55M13 105l.6-2" stroke="#ffcc82" stroke-width="3.3" fill="none"/>
-  <circle cx="102" cy="126" r="88" stroke-width="3" fill="#623437"/>
+  <path d="M10 130a92 92 0 0 1 184 0A94 94 0 0 0 10 130" class="lit" stroke="none"/>
+  <path d="M9 139a94 94 0 0 0 186-1 99 99 0 0 1-186 1" class="dim" stroke="none"/>
+  <path d="M16 94Q23 73 44 55M13 105l.6-2" stroke="#e2ebff" stroke-width="3.3" fill="none"/>
+  <circle cx="102" cy="126" r="88" stroke-width="3" fill="#2b2547"/>
   <circle cx="102" cy="126" r="78" stroke-width="3.5" fill="#e29b42"/>
   <circle cx="102" cy="126" r="75" stroke-width="2.8" fill="#4f947e"/>
   <circle class="track" cx="102" cy="126" r="83"/>
   <circle class="trail" cx="102" cy="126" r="83" pathLength="1" stroke-dasharray="0 1"/>
+  <g class="ways"></g>
   <g stroke="#ffd875">${ticks}</g>
   ${pair(`<path d="M7 113l8 4v18l-8 4-5-5v-16z" fill="#e99332" stroke-width="3.4"/><path d="M6 118v12" stroke="#fff0a2" stroke-width="3"/><circle cx="9" cy="126" r="2.6" stroke="none" fill="${ink}"/>`)}
   <path d="M88 216l14-9 14 9-14 7z" fill="#ffce50" stroke-width="3"/><path d="M97 216l5-4 5 4-5 3z" fill="#ae4034" stroke="none"/>

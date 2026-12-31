@@ -150,6 +150,18 @@ export class YardTurrets {
     const t = this.turrets.find((g) => g.key === key);
     if (t) { t.facing = facing; this.keep(t); }
   }
+  /** 끌기 시작할 때의 자리와, 그 자리로 되돌리기 */
+  save(key: string): { x: number; y: number; facing: number; laid?: [number, number] | [number, number, number] } | undefined {
+    const t = this.turrets.find((g) => g.key === key), laid = this.saved?.[key];
+    return t && { x: t.x, y: t.y, facing: t.facing, laid: laid && [...laid] as [number, number] };
+  }
+  restore(key: string, was: ReturnType<YardTurrets['save']>): void {
+    const t = this.turrets.find((g) => g.key === key);
+    if (!t || !was) return;
+    t.x = was.x; t.y = was.y; t.facing = was.facing;
+    if (was.laid) this.layout[key] = was.laid; else delete this.layout[key];
+    this.moved();
+  }
   /** 동료를 자리에서 풀어 준다. 다시 마당을 돌아다닌다. */
   release(key: string): void { const c = classOf(key); if (c) { this.posts.delete(c); delete this.layout[key]; } }
   private keep(t: Turret): void { this.layout[t.key] = [t.x, t.y, t.facing]; if (t.item === 'sofa') this.moved(); }

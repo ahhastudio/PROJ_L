@@ -9,6 +9,11 @@ import './quilt.css';
 import './beds.css';
 import { journalIcons } from './journal-icons';
 import { skillEmblem } from './skill-icons';
+import pillowArt from './turrets/pillow.svg';
+import clockArt from './turrets/clock.svg';
+import fanArt from './turrets/fan.svg';
+import sofaArt from './turrets/sofa.svg';
+import sprinklerArt from './turrets/sprinkler.svg';
 import type { RelicCue, RelicDef, UnionSpec } from '../sim/types';
 import { drawSeals } from './seals';
 import { CAT_IDS, type CatSkin } from '../sim/cat-skins';
@@ -25,6 +30,11 @@ import { RaidClock } from './raid-clock';
 const ROPE = '<svg class="hud-rope" viewBox="0 0 476 51" preserveAspectRatio="none" aria-hidden="true"><path d="M0 10Q160 42 300 21T476 16"/><path d="M0 10Q160 42 300 21T476 16"/></svg>';
 const TAU = 2 * Math.PI;
 const DEG = Math.PI / 180;
+/** 배치 줄의 포탑: 정면에서 본 평면 그림, 바탕색, 이름 */
+const GEAR: Record<string, { art: string; tone: string; name: string }> = {
+  pillow: { art: pillowArt, tone: '#8fb3e8', name: 'Pillow Cannon' }, clock: { art: clockArt, tone: '#ff8a5c', name: 'Alarm Clock' }, fan: { art: fanArt, tone: '#9fe6ff', name: 'Fan' },
+  sofa: { art: sofaArt, tone: '#ffb27a', name: 'Sofa Barricade' }, sprinkler: { art: sprinklerArt, tone: '#5fc4ee', name: 'Sprinkler' },
+};
 
 // ---------- 순수 계산 ----------
 
@@ -282,6 +292,10 @@ export class Hud {
   private readonly power: HTMLElement;
   private readonly minerSlot: { box: HTMLElement; rate: HTMLElement; text: HTMLElement };
   private readonly catSlot: { box: HTMLElement; rate: HTMLElement; text: HTMLElement };
+  private readonly gear: HTMLElement;
+  private readonly gearTiles = new Map<string, HTMLElement>();
+  /** 탑뷰 배치에서 끌 수 있는 칸: 영웅과 포탑 */
+  readonly pads = new Map<string, HTMLElement>();
   private readonly slots: Record<ClassId, { box: HTMLElement; sub: HTMLElement; rate: HTMLElement; rateText: HTMLElement; bless: HTMLElement }>;
   private readonly toastEl: HTMLElement;
   private readonly alertEl: HTMLElement;
@@ -416,7 +430,8 @@ export class Hud {
         event.preventDefault();
         cfg.onSlot?.(i);
       });
-      box.addEventListener('pointerdown', (e) => { e.preventDefault(); cfg.onSlot?.(i); });
+      box.addEventListener('pointerdown', (e) => { e.preventDefault(); if (!box.dataset.pad) cfg.onSlot?.(i); });
+      box.addEventListener('contextmenu', (e) => e.preventDefault());
     });
     this.slots = slots;
     this.effort = new Effort(seatsOf(slots));
@@ -444,6 +459,8 @@ export class Hud {
     const sack = el('span', 'hud-slot-rate', miner);
     el('i', 'hud-coin', sack);
     this.minerSlot = { box: miner, rate: sack, text: el('b', '', sack) };
+    this.gear = el('div', 'hud-gear', row);
+    this.gear.addEventListener('contextmenu', (e) => e.preventDefault());
     for (const id of [...CLASS_ORDER, 'pillow', 'clock'] as const) {
       const tower = id === 'pillow' || id === 'clock';
       const box = tower ? el('div', 'raid-tower hud-off', row) : slots[id].box;
@@ -524,6 +541,39 @@ export class Hud {
 
   /** 다가오는 고블린에게 검기를 쏜다. 맞을 때마다 습격이 1분씩 가까워진다. */
   slash(): void { this.clock.slash(); }
+
+  /** 탑뷰 배치 줄. gear: 가진 포탑의 이름들, mates: 끌 수 있는 동료. on이 아니면 여느 때의 영웅 줄로 돌아간다. */
+  placing(on: boolean, gear: readonly string[], mates: readonly ClassId[], held: string | null, over: string | null, posted: (key: string) => boolean): void {
+    if (!on && !this.pads.size) return;
+    this.root.classList.toggle('placing', on);
+    if (on && gear.join() !== [...this.gearTiles.keys()].join()) {
+      this.gear.replaceChildren();
+      this.gearTiles.clear();
+      this.gear.classList.toggle('many', gear.length > 5);
+      for (const key of gear) {
+        const [kind, copy] = key.split(':'), tile = el('div', 'hud-tile', this.gear), art = new Image();
+        tile.style.setProperty('--c', GEAR[kind].tone);
+        tile.dataset.pad = key;
+        bindAria(tile, GEAR[kind].name);
+        art.alt = '';
+        art.draggable = false;
+        art.src = GEAR[kind].art;
+        tile.append(art);
+        // 같은 물건이 여럿이면 몇 번째인지 적는다
+        if (gear.some((k) => k.startsWith(kind + ':') && k !== key)) el('b', '', tile).textContent = String(Number(copy ?? 0) + 1);
+        this.gearTiles.set(key, tile);
+      }
+    }
+    this.pads.clear();
+    for (const c of CLASS_ORDER) {
+      const { box } = this.slots[c], pad = on && mates.includes(c);
+      if (pad) { box.dataset.pad = c; this.pads.set(c, box); } else delete box.dataset.pad;
+      box.classList.toggle('posted', pad && posted(c));
+      if (!pad) box.classList.remove('held', 'over');
+    }
+    if (on) for (const [key, tile] of this.gearTiles) this.pads.set(key, tile);
+    for (const [key, box] of this.pads) { box.classList.toggle('held', key === held); box.classList.toggle('over', key !== held && key === over); }
+  }
 
   update(v: HudView): void {
     if (v.guardianCut !== undefined) {

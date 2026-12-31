@@ -5,7 +5,13 @@
 export const RAILS: readonly number[] = [.27, .56, .77, .99, 1.28, 1.56, 1.78, 1.99, 2.28, 2.57, 2.78, 3.0, 3.29, 3.57, 3.79, 4.0, 4.29, 4.58, 4.79, 5.01, 5.29, 5.58, 5.8, 6.01, 0];
 
 /** 두 방위의 차이(-π..π) */
-export const bearingOff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+export function bearingOff(a: number, b: number): number {
+  // 마당의 모든 마물이 한 걸음에 여러 번 부른다: 삼각함수 없이 한 바퀴 안으로 접는다
+  let d = a - b;
+  if (d <= Math.PI && d >= -Math.PI) return d;
+  d %= 2 * Math.PI;
+  return d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+}
 
 /** 그 방위를 막는 칸 */
 export function railAt(bearing: number): number {
