@@ -18,7 +18,8 @@ export async function loadCat(): Promise<CatModel> {
 }
 
 /** 집만 한 고양이라 울타리(14m) 바로 밖에 산다. 안쪽에서는 카메라를 가린다. */
-const SCALE = 2, RADIUS = 34, SPEED = 7.2;
+export const CAT_SIZE = 2.6;
+const SCALE = CAT_SIZE, RADIUS = 34, SPEED = 7.2;
 /** 몸을 돌리는 빠르기(라디안/초) */
 const TURN = 6;
 /** 조종할 때: 어슬렁 걷는 빠르기와 계속 걸으면 붙는 총총걸음 빠르기(m/s), 마당과 집에 부딪히지 않는 거리(m). 집에 돌아올 때 걸어 들어오기 시작하는 거리(m) */
@@ -27,12 +28,17 @@ const START = -.29, ENTRY = 4.4, STOP = 7, ASIDE = .43;
 export const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 /** 멈춰 서서 두리번거리다 앉기까지(초): 조종할 때, 혼자 걸어온 뒤 */
 const STAND = 2.2, PAUSE = .5;
+/** 조종하는 고양이가 가만히 있은 지 이만큼 지나면 졸기 시작한다(초) */
+const DROWSY = 5.5;
+/** 저절로 뛰어 넘는 턱의 높이와 살피는 거리, 뛰는 거리(m) */
+const LEDGE = 4, FEEL = 7, BOUND = 20;
 const STILL = { x: 0, y: 0 };
+const UP = new THREE.Vector3(0, 1, 0), lean = new THREE.Vector3();
 const rest: CatPose[] = ['sit', 'loaf', 'crouch', 'sit', 'curl', 'loaf'];
 
 export interface Tree { wx: number; wy: number; radius: number }
 /** 나무에서 띄우는 거리(m, 몸의 반지름), 걸리면 옆으로 밀려나는 빠르기(m/s) */
-const CLEAR = 3.4, PUSH = 24;
+const CLEAR = 4.2, PUSH = 24;
 /** 집을 한 바퀴 도는 길: 방위 TURNS칸마다 집에서의 거리(m) */
 const TURNS = 180, NEAR = 22, FAR = 62;
 /** 길을 정할 때 살펴야 하는 나무까지의 거리(m) */
@@ -70,6 +76,31 @@ export function catPath(trees: readonly Tree[]): number[] {
   return path;
 }
 
+export type Ground = (wx: number, wy: number) => number;
+/** 울퉁불퉁한 데에 몸을 붙이는 법: 높이, 동쪽·북쪽으로 기운 정도, 그 면 위로 튀어나온 것의 높이 */
+export function stance(ground: Ground | undefined, wx: number, wy: number): { height: number; east: number; north: number; rough: number } {
+  const d = 3.2, steep = .42, mid = ground?.(wx, wy) ?? 0;
+  const [e, w, n, s] = ground ? [ground(wx + d, wy), ground(wx - d, wy), ground(wx, wy + d), ground(wx, wy - d)] : [0, 0, 0, 0];
+  if (!mid && !e && !w && !n && !s) return { height: 0, east: 0, north: 0, rough: 0 };
+  const east = THREE.MathUtils.clamp((e - w) / (2 * d), -steep, steep), north = THREE.MathUtils.clamp((n - s) / (2 * d), -steep, steep);
+  const rough = Math.max(0, e - mid - east * d, w - mid + east * d, n - mid - north * d, s - mid + north * d);
+  return { height: mid + Math.min(rough, 2.5), east, north, rough };
+}
+
+/** 몸 밑에 깔리는 부드러운 그늘(반지름 1) */
+function contactShade(): THREE.Mesh {
+  const g = new THREE.RingGeometry(.01, 1, 40, 10).rotateX(-Math.PI / 2), p = g.getAttribute('position'), c = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) c[i * 4 + 3] = .5 * (1 - THREE.MathUtils.smoothstep(Math.hypot(p.getX(i), p.getZ(i)), .5, 1));
+  g.setAttribute('color', new THREE.BufferAttribute(c, 4));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false }));
+  m.renderOrder = -1;
+  m.visible = false;
+  m.name = 'cat-contact';
+  return m;
+}
+
+interface Leap { from: { wx: number; wy: number }; to: { wx: number; wy: number }; low: number; high: number; seconds: number; t: number }
+
 /** 유골을 부순 뒤 처음 마당에 돌아오면 북문에서 현관으로 걸어온다. */
 export class YardCat {
   private model?: CatModel;
@@ -97,6 +128,19 @@ export class YardCat {
   /** 조종할 때 보는 방위. 막 골랐으면 없다. 돌고 있는 쪽 */
   private heading?: number;
   private whirl = 1;
+  private readonly contact = contactShade();
+  private slopeE = 0;
+  private slopeN = 0;
+  private leap?: Leap;
+  /** 밟고 선 높이(m) */
+  height = 0;
+  /** 조종하는 고양이가 잠들었다 */
+  napping = false;
+  /** 땅의 높이(m) */
+  ground?: Ground;
+  /** 턱에서 뛰거나 내려섰다. 참이면 내려선 것 */
+  onBound?: (down: boolean) => void;
+  private foot(): number { const s = this.spot; return stance(this.ground, s.wx, s.wy).height; }
   /** 조종할 때 들어갈 수 없는 자리(sim 좌표) */
   barred?: (wx: number, wy: number) => boolean;
   /** 집 둘레의 나무(sim 좌표). 바꾸면 도는 길도 새로 잡는다 */
@@ -150,6 +194,8 @@ export class YardCat {
 
   /** 직접 달릴 때 몸을 빌려준다. */
   get body(): CatModel | undefined { return this.model; }
+  /** 몸을 빌려 간 동안에는 그늘을 거둔다 */
+  lift(): void { this.contact.visible = false; }
   readonly size = SCALE;
   /** 앉아 있는 자리(sim 좌표) */
   get spot(): { wx: number; wy: number } { return { wx: this.radius * Math.sin(this.angle), wy: this.radius * Math.cos(this.angle) }; }
@@ -159,7 +205,8 @@ export class YardCat {
     this.angle = this.goal = Math.atan2(wx, wy);
     this.radius = Math.hypot(wx, wy);
     this.side = this.ahead = 0;
-    this.standing = 9;
+    this.standing = 3; this.napping = false; this.leap = undefined;
+    this.height = this.foot();
     this.model?.ease();
   }
   /** 첫 화면에서 몸을 말고 잔다. 마당이 시작되면 그 자리에서 이어진다. */
@@ -189,6 +236,8 @@ export class YardCat {
       this.model = cat;
       cat.group.scale.setScalar(SCALE);
       cat.group.visible = false;
+      cat.group.rotation.order = 'YXZ';
+      cat.group.add(this.contact);
       this.origin.add(cat.group);
     }).catch(() => { this.retry = 10; }).finally(() => { this.loading = false; });
   }
@@ -214,6 +263,8 @@ export class YardCat {
       return this.arrival >= ENTRY + 1;
     }
     this.elapsed += dt;
+    if (!this.leap) this.height += (this.foot() - this.height) * (1 - Math.exp(-9 * dt));
+    if (ready === undefined) { this.napping = false; this.leap = undefined; }
     if (ready !== undefined) { this.led(cat, dt, aim, ready, move); return false; }
     this.side = this.ahead = 0;
     this.heading = undefined;
@@ -252,6 +303,7 @@ export class YardCat {
   private led(cat: CatModel, dt: number, aim: number, ready: number, move: { x: number; y: number }): void {
     const k = ready ? 1 : 1 - Math.exp(-6 * dt), size = Math.max(1, Math.hypot(move.x, move.y)), pushed = !ready && !!(move.x || move.y);
     // 고르거나 쏠 준비를 하면 겨눈 쪽을, 걸으면 가는 쪽을 본다. 멈추면 보던 쪽을 그대로 본다
+    if (this.heading === undefined) this.standing = Math.min(this.standing, 3);
     if (ready || this.heading === undefined) this.heading = aim;
     else if (pushed) this.heading = aim + Math.atan2(move.x, move.y);
     const yaw = Math.PI - this.heading;
@@ -260,6 +312,7 @@ export class YardCat {
     const pace = THREE.MathUtils.lerp(AMBLE, PACE, THREE.MathUtils.smoothstep(this.going, 1.1, 2.3)) * Math.max(.15, Math.cos(turnTo(cat.group.rotation.y, yaw)));
     this.side += ((pushed ? move.x / size * pace : 0) - this.side) * k;
     this.ahead += ((pushed ? move.y / size * pace : 0) - this.ahead) * k;
+    if (this.bound(cat, dt, pushed)) return;
     const s = Math.sin(aim), c = Math.cos(aim), was = this.spot;
     const dx = (s * this.ahead + c * this.side) * dt, dy = (c * this.ahead - s * this.side) * dt;
     // 막힌 자리는 곁으로 미끄러져 돌아간다
@@ -274,10 +327,10 @@ export class YardCat {
     this.place(cat);
     if (ready) {
       // 나갈 쪽을 노려보며 웅크리고, 모을수록 더 크고 빠르게 씰룩인다
-      this.wag += dt * (.8 + .75 * ready);
+      this.wag += dt * (.55 + 2.3 * ready ** 1.6);
       cat.wiggle = .65 + .85 * ready;
       this.face(cat, yaw, 15, dt);
-      this.standing = 9;
+      this.standing = 3; this.napping = false;
       if (cat.shift(dt, 'crouch', .06)) cat.pose('crouch', this.wag, 'play');
       this.track(cat);
       return;
@@ -287,7 +340,50 @@ export class YardCat {
     this.turn(cat, yaw, dt);
     // 제자리에서 돌 때도 발을 옮긴다
     const walking = moved > .06 * AMBLE * dt || Math.abs(turnTo(cat.group.rotation.y, yaw)) > .08;
-    this.stroll(cat, dt, walking, this.elapsed, 'sit', 'play', STAND);
+    // 한참 가만히 있으면 식빵을 굽다가 몸을 말고 잠든다
+    const idle = this.standing, curled = idle > DROWSY + 2.6, drowsy = idle > DROWSY;
+    this.napping = !walking && idle > DROWSY + 3;
+    this.stroll(cat, dt, walking, this.elapsed, curled ? 'curl' : drowsy ? 'loaf' : 'sit', curled ? 'shut' : drowsy ? 'lazy' : 'play', STAND);
+  }
+
+  /** 턱을 만나면 저절로 폴짝 뛰어 오르내린다. 뛰는 동안 참 */
+  private bound(cat: CatModel, dt: number, pushed: boolean): boolean {
+    const ground = this.ground;
+    if (!this.leap) {
+      if (!pushed || !ground) return false;
+      const way = this.heading!, sx = Math.sin(way), sy = Math.cos(way), at = this.spot;
+      // 몸이 거의 그쪽을 보아야 뛴다
+      if (Math.abs(turnTo(cat.group.rotation.y, Math.PI - way)) > .5) return false;
+      if (Math.abs(ground(at.wx + sx * FEEL, at.wy + sy * FEEL) - this.height) < LEDGE) return false;
+      // 되도록 고른 자리의 한가운데에 내려선다
+      let best: { far: number; high: number; cost: number } | undefined;
+      for (let far = BOUND + 4; far >= FEEL; far -= 1.5) {
+        const x = at.wx + sx * far, y = at.wy + sy * far;
+        if (this.barred?.(x, y)) continue;
+        const on = stance(ground, x, y);
+        let cost = Math.min(on.rough, 6) + .12 * Math.abs(far - 16);
+        for (const i of [-5, 5]) cost += .5 * Math.min(6, stance(ground, x + sx * i, y + sy * i).rough);
+        if (!best || cost < best.cost) best = { far, high: on.height, cost };
+      }
+      if (!best) return false;
+      this.leap = { from: at, to: { wx: at.wx + sx * best.far, wy: at.wy + sy * best.far }, low: this.height, high: best.high, seconds: .42 + .012 * Math.abs(best.high - this.height), t: 0 };
+      this.onBound?.(false);
+      cat.ease();
+    }
+    const l = this.leap, k = Math.min(1, (l.t += dt) / l.seconds), rise = Math.sin(k * Math.PI) * (3.5 + .22 * Math.abs(l.high - l.low));
+    const wx = l.from.wx + (l.to.wx - l.from.wx) * k, wy = l.from.wy + (l.to.wy - l.from.wy) * k;
+    this.angle = this.goal = Math.atan2(wx, wy);
+    this.radius = Math.max(KEEP_OUT, Math.hypot(wx, wy));
+    // 오를 때는 먼저 솟고, 내릴 때는 늦게 떨어진다
+    this.height = l.low + (l.high - l.low) * (l.high > l.low ? 1 - (1 - k) ** 2 : k * k);
+    this.place(cat);
+    cat.group.position.y += rise;
+    cat.group.rotation.set(k < 1 ? -.34 * Math.cos(Math.PI * k) : 0, cat.group.rotation.y, 0);
+    cat.wiggle = 1; this.standing = 0; this.napping = false;
+    cat.pose(k < .1 || k > .9 ? 'crouch' : 'leap', this.elapsed, 'play');
+    this.track(cat);
+    if (k >= 1) { this.leap = undefined; this.onBound?.(true); }
+    return true;
   }
 
   /** 걷는 중이면 몸이 움직인 만큼 발을 디디고, 멈추면 발을 모아 잠깐 서 있다가 rest로 쉰다. */
@@ -302,9 +398,24 @@ export class YardCat {
     cat.walk(dt, { side: (dx * c - dz * s) * k, ahead: (dx * s + dz * c) * k, spin: jumped ? 0 : turnTo(this.facing, turn) / dt }, t);
     this.track(cat);
   }
-  private track(cat: CatModel): void { this.last.copy(cat.group.position); this.facing = cat.group.rotation.y; }
+  private track(cat: CatModel): void {
+    this.last.copy(cat.group.position);
+    this.facing = cat.group.rotation.y;
+    if (this.leap) this.contact.visible = false; else this.lie(cat);
+  }
+  /** 바닥의 기울기대로 몸을 눕히고 그늘을 깐다. 그늘은 해를 등진 쪽으로 조금 밀린다 */
+  private lie(cat: CatModel): void {
+    const at = this.spot, on = stance(this.ground, at.wx, at.wy), yaw = cat.group.rotation.y;
+    this.slopeE += (on.east - this.slopeE) * .16; this.slopeN += (on.north - this.slopeN) * .16;
+    const up = lean.set(-this.slopeE, 1, this.slopeN).normalize().applyAxisAngle(UP, -yaw);
+    cat.group.rotation.set(Math.atan2(up.z, up.y), yaw, Math.asin(-up.x));
+    const { contact } = this, wide = cat.current === 'curl' || cat.current === 'loaf', walk = cat.current === 'walk';
+    contact.visible = true;
+    contact.position.set(-.3, .05, -.1).applyAxisAngle(UP, -yaw);
+    contact.scale.set(wide ? 2.9 : walk ? 1.9 : 2.4, 1, wide || walk ? 2.6 : 2.4);
+  }
 
-  private place(cat: CatModel): void { cat.group.position.set(this.radius * Math.sin(this.angle), .06, -this.radius * Math.cos(this.angle)); }
+  private place(cat: CatModel): void { cat.group.position.set(this.radius * Math.sin(this.angle), .06 + this.height, -this.radius * Math.cos(this.angle)); }
   /** 무거운 몸을 돌린다. 똑바로 뒤돌 때 마우스가 떨려도 돌던 쪽으로 계속 돈다 */
   private turn(cat: CatModel, yaw: number, dt: number): void {
     let left = turnTo(cat.group.rotation.y, yaw);

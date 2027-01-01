@@ -13,6 +13,8 @@ const GRAVITY = 14;
 const FADE_PART = 0.4;
 
 export type Fragment = 'chunk' | 'log' | 'leaf' | 'beam' | 'tile' | 'brick' | 'bough';
+/** 낼 때의 모양. glide는 기술과 함께 나아가는 잎과 깃털(그림은 leaf)이다. */
+export type DebrisShape = Fragment | 'glide';
 
 // 땅에 닿을 때 중심이 아니라 회전한 조각의 아랫면을 기준으로 삼는다.
 const half: Record<Fragment, readonly [number, number, number]> = {
@@ -65,7 +67,7 @@ function fragmentShapes(): Record<Fragment, THREE.BufferGeometry> {
 }
 
 export interface DebrisSpawn {
-  shape?: Fragment;
+  shape?: DebrisShape;
   /** 지붕과 줄기는 부서지기 직전 방향이 남아 있다. */
   tilt?: number;
   /** 자리(화면 좌표, origin 기준) */
@@ -85,6 +87,12 @@ export class Debris {
   private readonly batches: Record<Fragment, THREE.InstancedMesh>;
   private readonly meshes: THREE.InstancedMesh[];
   private readonly shape: Fragment[];
+  private readonly rides: Uint8Array;
+  /** 합동기가 이번 프레임에 나아간 거리(화면 좌표). glide 조각을 그만큼 실어 나르고 비운다 */
+  carryX = 0;
+  carryZ = 0;
+  /** 렌즈 앞의 조각을 줄인 크기(lensSize) */
+  lens?: (at: THREE.Vector3, size: number) => number;
   private readonly previousCounts: Uint32Array;
   private readonly tint: Uint32Array;
   private readonly capacity: number;
@@ -115,6 +123,7 @@ export class Debris {
     this.spin = new Float32Array(capacity);
     this.size = new Float32Array(capacity);
     this.landed = new Uint8Array(capacity);
+    this.rides = new Uint8Array(capacity);
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity);
     this.shape = new Array<Fragment>(capacity);
@@ -153,7 +162,8 @@ export class Debris {
     this.pos[k] = o.x; this.pos[k + 1] = o.y; this.pos[k + 2] = o.z;
     this.vel[k] = o.vx; this.vel[k + 1] = o.vy; this.vel[k + 2] = o.vz;
     this.landed[i] = 0;
-    this.shape[i] = o.shape ?? 'chunk';
+    this.rides[i] = o.shape === 'glide' ? 1 : 0;
+    this.shape[i] = o.shape === 'glide' ? 'leaf' : o.shape ?? 'chunk';
     this.tint[i] = o.color;
     this.rot[k] = o.tilt === undefined ? Math.random() * 6 : 0;
     this.rot[k + 1] = Math.random() * (o.tilt === undefined ? 6 : 0.6);
@@ -190,7 +200,13 @@ export class Debris {
       alive++;
       const shape = this.shape[i], age = this.maxLife[i] - this.life[i];
       const leaf = shape === 'leaf';
-      if (leaf) {
+      if (this.rides[i]) {
+        // 기술과 함께 나아가는 잎과 깃털은 앞으로 가던 속도를 잃지 않는다
+        this.pos[k] += this.carryX;
+        this.pos[k + 2] += this.carryZ;
+        this.vel[k] += Math.sin(age * 9 + i) * dt * 14;
+        this.vel[k + 1] = Math.max(-3, this.vel[k + 1] - 9 * dt);
+      } else if (leaf) {
         // 잎은 공기 저항을 받아 속도가 줄고 좌우로 흔들리며 내려앉는다.
         const drag = Math.exp(-2.1 * dt);
         this.vel[k] = this.vel[k] * drag + Math.sin(age * 9 + i) * dt * 6;
@@ -237,11 +253,14 @@ export class Debris {
         this.vel[k+2] *= drag;
       }
       this.p.set(this.pos[k], this.pos[k + 1], this.pos[k + 2]);
+      const shown = this.lens ? this.lens(this.p, size) : size;
+      if (shown <= .001) continue;
       const batch = this.batches[shape];
       batch.setColorAt(batch.count, this.color.setHex(this.tint[i]));
-      batch.setMatrixAt(batch.count++, this.m4.compose(this.p, this.q, this.s.setScalar(size)));
+      batch.setMatrixAt(batch.count++, this.m4.compose(this.p, this.q, this.s.setScalar(shown)));
     }
     this.alive = alive;
+    this.carryX = this.carryZ = 0;
     for (let i = 0; i < this.meshes.length; i++) {
       const m = this.meshes[i];
       if (m.count < this.previousCounts[i]) m.instanceMatrix.array.fill(0, 16 * m.count, 16 * this.previousCounts[i]);

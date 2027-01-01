@@ -45,21 +45,19 @@ describe('합동기 컷인 배역', () => {
     for (let i = 0; i <= 100; i++) expect(cutActTime(count, cutActProgress(count, i / 100))).toBeCloseTo(i / 100, 6);
     // 시간표의 마지막 초와 balance.json의 길이가 어긋나면 타격이 느려지거나 빨라진다
     const T = cutInSeconds(count, tuning);
-    expect(T).toBeCloseTo({ 2: 2.25, 3: 2.6, 4: 2.75 }[count]!);
+    expect(T).toBeCloseTo({ 2: 2.25, 3: 1.62, 4: 2.75 }[count]!);
   });
 
   it('얼굴이 자리를 잡은 순간에만 붙들고 돌진과 타격은 원래 빠르기를 지킨다', () => {
     // 동작이 [from, to]에 머무는 실제 초. old: 붙들기가 없던 때의 전체 길이
     const hold = (n: number, from: number, to: number) => (cutActTime(n, to) - cutActTime(n, from)) * cutInSeconds(n, tuning);
-    const old = { 3: 2.25, 4: 2.5 } as const;
+    const old = { 4: 2.5 } as const;
     expect(hold(2, .1, .15)).toBeGreaterThan(.2);        // 주인공 혼자
     expect(hold(2, .36, .42)).toBeGreaterThan(.2);       // 둘이 함께
     expect(hold(2, .58, .7)).toBeGreaterThan(.3);        // 함성
-    expect(hold(3, .245, .275)).toBeGreaterThan(.18);    // 한 명씩 내지른 순간
-    expect(hold(3, .495, .525)).toBeGreaterThan(.18);
-    expect(hold(3, .79, .81)).toBeGreaterThan(.18);
+    // 3인은 멈추지 않고 잇달아 쏘되, 내지른 순간만은 알아볼 만큼 붙든다
+    for (const [from, to] of [[.245, .285], [.495, .535], [.79, .84]]) expect(hold(3, from, to)).toBeGreaterThan(.095);
     expect(hold(4, SQUAD_CUT.cry, .6)).toBeGreaterThan(.4);
-    for (const [from, to] of [[.1, .245], [.275, .495], [.525, .79], [.81, 1]]) expect(hold(3, from, to)).toBeLessThanOrEqual((to - from) * old[3] + .01);
     for (const [from, to] of [[.16, .29], [.385, .47], [.6, .7], [.7, .8]]) expect(hold(4, from, to)).toBeLessThanOrEqual((to - from) * old[4] + .01);
   });
 

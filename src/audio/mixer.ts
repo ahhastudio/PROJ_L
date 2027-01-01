@@ -14,10 +14,16 @@ export interface SoundOutput {
   sustain(key: Bed, volume: number, rate?: number): void;
   /** 울리고 있는 짧은 소리를 모두 거둔다(장면을 건너뛸 때). */
   cut?(): void;
+  /** 큰 한 방의 층: 고르게 누르는 압축기를 거치지 않고 그 위로 솟으며, 잇달아 울려도 거르거나 줄이지 않는다. after초 뒤에 낸다. */
+  layer?(after: number, key: Cue, volume: number, rate?: number, pan?: number): void;
+  /** 배경음악을 이만큼(초) 낮춘다. */
+  duck?(seconds: number): void;
 }
 
 // 짧은 효과는 한 번만 디코딩한다. 시작/끝을 잘라 두어 배속을 바꿔도 이웃 소리는 섞이지 않는다.
 export const MAX_VOICES = 16;
+/** 큰 한 방이 다른 효과음보다 커지는 배율 */
+const BIG = 2.1;
 const songs: Record<MusicFile, string> = { yard: yardSongUrl, theme: themeUrl, raid: raidSongUrl };
 const uiCues = new Set<Cue>(['tap', 'menuMove', 'join', 'leave', 'denied', 'coin', 'upgrade', 'hire', 'best']);
 const distant = new Set<Cue>(['hit', 'pop', 'wood', 'stone', 'raidFan', 'pillow', 'raidSpray', 'raidMortar', 'raidBreak']);
@@ -49,6 +55,7 @@ export class Mixer implements SoundOutput {
   private coinStep = -1;
   private readonly effects: GainNode;
   private readonly ui: GainNode;
+  private readonly big: GainNode;
 
   constructor(private readonly ctx: BaseAudioContext, decoded: AudioBuffer, volume: number, uiVolume = volume) {
     for (const key of Object.keys(bank.clips) as Cue[]) {
@@ -76,11 +83,23 @@ export class Mixer implements SoundOutput {
     this.ui.gain.value = uiVolume;
     this.effects.connect(limiter);
     this.ui.connect(limiter);
-    limiter.connect(ctx.destination);
+    // 큰 한 방은 따로 모아 압축기를 건너뛰고, 겹친 소리가 찌그러지지 않게 맨 끝에서만 막는다
+    this.big = ctx.createGain();
+    this.big.gain.value = volume * BIG;
+    const ceiling = ctx.createDynamicsCompressor();
+    ceiling.threshold.value = -2;
+    ceiling.knee.value = 0;
+    ceiling.ratio.value = 20;
+    ceiling.attack.value = .001;
+    ceiling.release.value = .08;
+    this.big.connect(ceiling);
+    limiter.connect(ceiling);
+    ceiling.connect(ctx.destination);
   }
 
   setVolume(value: number, uiVolume = value): void {
     this.effects.gain.setTargetAtTime(value, this.ctx.currentTime, .012);
+    this.big.gain.setTargetAtTime(value * BIG, this.ctx.currentTime, .012);
     this.ui.gain.setTargetAtTime(uiVolume, this.ctx.currentTime, .012);
     if (!value) {
       for (const loop of this.loops.values()) this.fade(loop);
@@ -107,7 +126,7 @@ export class Mixer implements SoundOutput {
     this.breath.level.gain.setTargetAtTime(.085 * volume, this.ctx.currentTime, .07);
   }
 
-  private start(key: Cue, gain: number, rate: number, pan: number, loop: boolean): Voice {
+  private start(key: Cue, gain: number, rate: number, pan: number, loop: boolean, after?: number): Voice {
     const source = this.ctx.createBufferSource(), level = this.ctx.createGain();
     // 재생이 허용된 경우에만 다음 소리로 넘어간다. 같은 효과의 모든 버전이 재생 간격을 공유한다.
     const clip = this.buffers.get(key)!;
@@ -117,13 +136,13 @@ export class Mixer implements SoundOutput {
     source.playbackRate.value = rate;
     level.gain.value = gain;
     source.connect(level);
-    const channel = uiCues.has(key) ? this.ui : this.effects;
+    const channel = after !== undefined ? this.big : uiCues.has(key) ? this.ui : this.effects;
     if (pan && this.ctx.createStereoPanner) {
       const stereo = this.ctx.createStereoPanner();
       stereo.pan.value = Math.max(-1, Math.min(1, pan));
       level.connect(stereo).connect(channel);
     } else level.connect(channel);
-    source.start();
+    if (after) source.start(this.ctx.currentTime + after); else source.start();
     return { source, level };
   }
 
@@ -144,6 +163,14 @@ export class Mixer implements SoundOutput {
     }
     this.last.set(key, now);
     const voice = this.start(key, volume * emphasis, rate, pan, false);
+    this.voices.add(voice);
+    voice.source.onended = () => this.voices.delete(voice);
+  }
+
+  layer(after: number, key: Cue, volume: number, rate = 1, pan = 0): void {
+    if (this.voices.size >= MAX_VOICES + 8) return;
+    this.last.set(key, this.ctx.currentTime + after);
+    const voice = this.start(key, volume, rate, pan, false, after);
     this.voices.add(voice);
     voice.source.onended = () => this.voices.delete(voice);
   }
@@ -359,6 +386,12 @@ export class GameAudio implements SoundOutput {
   }
 
   cut(): void { this.mixer?.cut(); }
+
+  layer(after: number, key: Cue, volume: number, rate?: number, pan?: number): void {
+    if (this.volume && !document.hidden && this.ctx?.state === 'running') this.mixer?.layer(after, key, volume, rate, pan);
+  }
+
+  duck(seconds: number): void { this.music?.duck(seconds); }
 
   sustain(key: Bed, volume: number, rate?: number): void {
     if (this.volume && !document.hidden && this.ctx?.state === 'running') this.mixer?.sustain(key, volume, rate);

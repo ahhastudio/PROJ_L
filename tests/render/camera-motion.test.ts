@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Group, PerspectiveCamera, Vector3 } from 'three';
 import { spiralArc } from '../../src/chase-preview';
-import { CameraRig, FLYBY_SECONDS, VIEW_FAR, VIEW_FREE } from '../../src/render/camera';
+import { CameraRig, FLYBY_SECONDS, RUSH_SECONDS, VIEW_FAR, VIEW_FREE } from '../../src/render/camera';
 import { LandmarkMarkers } from '../../src/render/landmarks';
 import type { Stage } from '../../src/render/scene';
 import { GAME_DATA } from '../../src/sim/data';
@@ -78,10 +78,47 @@ describe('마당과 추적 카메라', () => {
     }
   });
 
+  it.each([16 / 9, 9 / 19.5])('광선이 렌즈로 덮쳐 오다 뚫지 않고 비켜, 더 일찍 후방 추적에 합류한다 (%f)', aspect => {
+    for (const hz of [30, 60, 120]) {
+      const { rig, camera } = scene(aspect), rear = scene(aspect);
+      rig.drama = rear.rig.drama = 1;
+      let crossed = 0, wasAhead = true, closest = Infinity, first = 0;
+      for (let i = 0; i < (FLYBY_SECONDS + .1) * hz; i++) {
+        const t = i / hz, y = 90 * t;
+        rig.follow(0, y, 0, 1 / hz, 1.2, 90, true, 0, t);
+        rear.rig.follow(0, y, 0, 1 / hz, 1.2, 90, true);
+        rig.update(1 / hz);
+        rear.rig.update(1 / hz);
+        const beam = new Vector3(0, 3.65, rig.focusY - y), ahead = camera.position.z < beam.z, gap = camera.position.distanceTo(beam);
+        if (!i) first = gap;
+        if (ahead !== wasAhead) crossed++;
+        wasAhead = ahead;
+        closest = Math.min(closest, gap);
+        if (t < RUSH_SECONDS) expect(ahead).toBe(true);
+      }
+      expect(crossed).toBe(1);
+      expect(first).toBeGreaterThan(35);
+      expect(closest).toBeGreaterThan(3.5);
+      expect(closest).toBeLessThan(8);
+      expect(camera.position).toEqual(rear.camera.position);
+    }
+  });
+
+  it('둘·셋 합동기에는 바짝 붙고, 여느 기술의 거리는 그대로다', () => {
+    const far = (tight: number): number => {
+      const { rig, camera } = scene(16 / 9);
+      rig.tight = tight;
+      for (let i = 0; i < 180; i++) { rig.follow(0, i, 0, 1 / 60, 1.2, 60, true); rig.update(1 / 60); }
+      return camera.position.distanceTo(new Vector3(0, 2.4, rig.focusY - 179));
+    };
+    expect(far(.6) / far(1)).toBeCloseTo(.6, 1);
+  });
+
   it.each([16 / 9, 9 / 19.5])('광선 옆으로 돌아 렌즈를 통과하지 않고 후방 추적에 합류한다 (%f)', aspect => {
     for (const hz of [30, 60, 120]) {
       const { rig, camera } = scene(aspect), rear = scene(aspect);
       rig.drama = rear.rig.drama = 1;
+      rig.rush = 0;      // 번쩍임을 끈 차분한 스치기
       const prev = camera.quaternion.clone();
       let crossed = 0, wasAhead = true;
       for (let i = 0; i < (FLYBY_SECONDS + .1) * hz; i++) {

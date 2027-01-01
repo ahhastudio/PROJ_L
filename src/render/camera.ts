@@ -9,8 +9,10 @@ import { chaseView, monsterScale, teamView } from '../chase';
 import { simToWorld, type Stage } from './scene';
 
 type Mode = 'yard' | 'cat' | 'follow' | 'raid' | 'static' | 'shot';
-/** 집고양이를 골랐을 때 그 뒤에서 보는 구도(m): 물러난 거리와 눈높이, 모으면 다가선 거리와 눈높이 */
-const CAT_FRAME = { back: 26, up: 9.4, near: 18, nearUp: 7.4 };
+/** 집고양이를 골랐을 때 그 뒤에서 보는 구도(m): 물러난 거리와 눈높이, 모으면 다가선 거리와 눈높이, 깊이 잠들면 물러난 거리와 눈높이 */
+const CAT_FRAME = { back: 30, up: 9.2, near: 23, nearUp: 8.4, napBack: 58, napUp: 18 };
+/** 달리는 고양이: 온몸(높이·폭 m)이 화면의 fill만큼 차게 바짝 붙고, side(라디안)만큼 옆에서 본다 */
+const CAT_CHASE = { tall: 13.6, wide: 12.3, fill: .67, side: .32 };
 /** 달리는 고양이를 쫓는 구도: 물러나는 거리를 정하는 빠르기(m/s, chase.ts)와 온몸이 들어오게 담을 폭(m) */
 export const CAT_VIEW = 500, CAT_SPAN = 14;
 
@@ -35,6 +37,17 @@ const WHEEL_RATE = 16;
 const GROUP_RATE = 5;                // 1/초, 동료가 모이고 흩어질 때 구도가 따라가는 빠르기
 const MODE_BLEND = 0.6;             // 모드가 바뀔 때 섞는 시간(초)
 export const FLYBY_SECONDS = .63;
+/** 스치기 전에 광선이 렌즈로 덮쳐 오는 시간(초)과, 그 뒤 스쳐 지나가는 빠르기 */
+export const RUSH_SECONDS = .28;
+const PASS_RATE = 2.1;
+/**
+ * 둘·셋 합동기에 바짝 붙는 몫. 기술을 가운데 두고 구도를 통째로 줄여 같은 자리에 더 크게 담는다.
+ * 몸이 길거나 넓은 기술일수록 1에 가깝다.
+ */
+export const TEAM_TIGHT: Readonly<Record<string, number>> = {
+  sword_archer: .84, sword_mage: .62, sword_priest: .7, archer_mage: .84, archer_priest: .66, mage_priest: .42,
+  sword_archer_mage: .6, sword_archer_priest: .62, sword_mage_priest: .6, archer_mage_priest: .66,
+};
 const FOLLOW_BLEND = 0.35;          // 추적으로 들어갈 때(기술이 달아나기 전에)
 /** 가로 화각의 한계(도): 서서 볼 때와 빠르게 쫓을 때. */
 const MAX_ACROSS = 86;
@@ -217,9 +230,48 @@ export class CameraRig {
     this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
   }
 
+  /** 달리는 고양이가 발밑에서 뜬 높이(m). 없으면 여느 추격 */
+  catAir?: number;
+  /** 고양이가 밟고 선 땅의 높이(m)와 깊이 잠든 정도 0..1 */
+  catGround = 0;
+  /** 합동기에 바짝 붙는 몫(TEAM_TIGHT, 1이면 평소 거리). 따라붙는 순간에는 코앞에서 시작해 튕기듯 물러난다 */
+  tight = 1;
+  private tightNow = 1;
+  private tightAge = 9;
+  /** 별빛 화살: 바로 뒤에서는 깃밖에 안 보이므로 비스듬히 옆으로 비켜 촉부터 깃까지 담는다 */
+  aside = false;
+  private asideNow = 0;
+  /** 등불이 흔들리는 박자(-1..1)에 카메라가 맞기울며 옆으로 실려 간다. 쓰지 않으면 undefined */
+  swing?: number;
+  private swayNow = 0;
+  /** 폭탄이 튄 횟수. 튕길 때마다 훅 다가섰다가 떠오르는 동안 물러난다. 쓰지 않으면 undefined */
+  bounce?: number;
+  private bounceNow = 0;
+  private bounced = 0;
+  /** 광선이 렌즈로 덮쳐 오는 시간(초). 번쩍임을 끄면 0 */
+  rush = RUSH_SECONDS;
+  private get passTime(): number { return Math.max(0, this.launchAge - this.rush) * (this.rush > 0 ? PASS_RATE : 1); }
+  /** 다가선 정도 1..0. 내려오는 마지막에 확 붙고, 떠오르면서 천천히 풀린다 */
+  private get lunge(): number {
+    const u = (this.bounce ?? 0) % 1, ramp = THREE.MathUtils.smoothstep;
+    return this.bounceNow * (1 - ramp(u, .04, .56) * (1 - ramp(u, .72, .98)));
+  }
+  private get closeness(): number {
+    const near = this.tightNow * (this.tight < 1 ? 1 - .34 * Math.exp(-this.tightAge / .2) : 1);
+    return this.bounceNow > 0 ? lerp(near, lerp(1.15, .4, this.lunge), this.bounceNow) : near;
+  }
+  catNap = 0;
+  private blendFor = MODE_BLEND;
+
   /** 집고양이 뒤에서 본다. 영웅의 마당 백뷰처럼 화면 가운데가 늘 겨눈 쪽이다. */
   setCat(wx: number, wy: number, bearing: number, zoom01 = 0, pitch = 0): void {
+    const landed = this.mode === 'follow' && this.catAir !== undefined;
     this.setMode('cat');
+    if (landed) {
+      // 달리기에서 돌아올 때: 코앞을 보던 시선을 같은 쪽 멀리로 뻗어, 하늘로 확 꺾이지 않고 천천히 들린다
+      this.fromLook.sub(this.fromEye).setLength(YARD_LOOK_FAR).add(this.fromEye);
+      this.blendFor = 1.15;
+    }
     this.setTarget(wx, wy, bearing, zoom01);
     this.targetPitch = Number.isFinite(pitch) ? pitch : 0;
   }
@@ -244,6 +296,17 @@ export class CameraRig {
   follow(wx: number, wy: number, bearing: number, dt: number, h = this.aimHeight, speed = 0, movingShot = false, span = 0, launchAge = -1): void {
     this.launchAge = launchAge;
     this.followSpan = span;
+    const closeUp = this.mode === 'shot' || this.mode !== 'follow';
+    if (closeUp) { this.tightNow = this.tight; this.tightAge = this.mode === 'static' ? 9 : 0; }
+    this.tightNow += (this.tight - this.tightNow) * approach(4, dt);
+    this.tightAge += dt;
+    this.swayNow += ((this.swing === undefined ? 0 : 1) - this.swayNow) * approach(6, dt);
+    this.asideNow += ((this.aside ? 1 : 0) - this.asideNow) * approach(6, dt);
+    if (this.bounce === undefined) { this.bounceNow = 0; this.bounced = 0; }
+    else {
+      this.bounceNow = Math.min(1, this.bounceNow + dt / .25);
+      if (Math.floor(this.bounce) !== this.bounced) { this.bounced = Math.floor(this.bounce); this.shake(.4); }
+    }
     const cat = this.mode === 'cat', carry = movingShot && (cat || this.mode === 'static');
     const overhead = this.mode === 'yard' && (this.view >= VIEW_FREE || this.free);
     if (this.mode !== 'follow') this.followSpeed = 0;
@@ -445,7 +508,7 @@ export class CameraRig {
         this.focusY = this.targetFocusY;
       }
     }
-    this.blend = Math.min(1, this.blend + dt / (this.mode === 'follow' ? FOLLOW_BLEND + .32 * this.dive : MODE_BLEND));
+    this.blend = Math.min(1, this.blend + dt / (this.mode === 'follow' ? FOLLOW_BLEND + .32 * this.dive : this.blendFor));
     this.trauma = Math.max(0, this.trauma - SHAKE_DECAY * dt);
     // 발사 순간의 화각 튐은 추적에 들어간 뒤부터 가라앉는다(공격 박자 동안 마당에 머물러도 추적 시작에 읽힌다)
     if (this.mode === 'follow') this.fovKick *= Math.exp(-this.kickDecay * dt);
@@ -457,6 +520,8 @@ export class CameraRig {
     if (mode === this.mode) return;
     // 추적에서 돌아오면 남은 화각 튐은 버린다
     if (this.mode === 'follow') this.fovKick = 0;
+    if (mode !== 'follow') this.catAir = undefined;
+    this.blendFor = MODE_BLEND;
     this.dive = 0;
     this.homeTime = this.breakTime = Infinity;
     this.blendWithShot = false;
@@ -536,7 +601,9 @@ export class CameraRig {
         fov = lerp(fov, lens(55, aspect), weight);
       }
     } else if (this.mode === 'cat') {
-      const back = lerp(CAT_FRAME.back, CAT_FRAME.near, this.zoom), up = lerp(CAT_FRAME.up, CAT_FRAME.nearUp, this.zoom), far = back + YARD_LOOK_FAR;
+      const c = CAT_FRAME, nap = smooth(this.catNap), high = 1 - .9 * Math.min(.6, Math.max(0, this.pitch / .3));
+      const back = lerp(lerp(c.back, c.napBack, nap), c.near, this.zoom), far = back + YARD_LOOK_FAR;
+      const up = lerp(lerp(c.up, c.napUp, nap), c.nearUp, this.zoom) * high + this.catGround;
       simToWorld(tx - fx * back, ty - fy * back, eye, up);
       simToWorld(tx + fx * (far - back), ty + fy * (far - back), look, up + far * Math.tan(this.pitch));
       fov = this.rise(tx, -ty, eye, look, fov, aspect);
@@ -550,7 +617,7 @@ export class CameraRig {
       // 파괴 순간에는 진행 방향을 지킨 채 뒤로 한 걸음 물러나 파편이 뜨는 높이까지 담는다.
       const pulse = this.breakTime / .075;
       const impact = pulse < 8 ? pulse * Math.exp(1 - pulse) * this.userShake * this.shakeScale : 0;
-      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d + impact * 4, aspect, MAX_ACROSS_FOLLOW);
+      fov = capFov(this.fovFor(0) + this.followFovAdd + this.fovKick + team.fov * d + impact * 4 + 9 * this.lunge, aspect, MAX_ACROSS_FOLLOW);
       // 좌우로 크게 움직이는 것(달리는 집고양이)이 잘리지 않게 그 폭만큼은 물러난다.
       const minBack = this.followSpan / (.79 * Math.tan(fov * DEG * .5) * aspect);
       this.followBack = Math.max(minBack, lerp(c.back, team.back, d) + team.back * portrait * 0.5);
@@ -558,9 +625,25 @@ export class CameraRig {
       const distance = this.followBack * (1 + .16 * impact) * (arc?.distance ?? 1);
       let back = distance, off = d * back * team.side / team.back;
       let up = lerp(c.up, team.up, d) + back * .055 * impact;
-      const ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
+      let ahead = lerp(c.ahead, team.ahead, d) * (1 - .4 * impact);
       let recenter = off * ahead / back * Math.min(1, portrait * 1.8);
       let lookY = lerp(c.lookY, team.lookY, d);
+      const near = this.closeness;
+      if (near < 1) {
+        const mid = 2.4;
+        back *= near; off *= near; ahead *= near; recenter *= near;
+        up = Math.max(.7, mid + (up - mid) * near);
+        lookY = mid + (lookY - mid) * near;
+      }
+      if (this.swayNow > .001) {
+        const s = (this.swing ?? 0) * this.swayNow * this.userShake * this.shakeScale;
+        roll -= .13 * s; off += back * .26 * s; up += back * .07 * Math.abs(s);
+      }
+      if (this.asideNow > .001) {
+        const turn = this.asideNow * .5, c0 = Math.cos(turn), s0 = Math.sin(turn);
+        [back, off] = [back * c0 - off * s0, off * c0 + back * s0];
+        ahead *= 1 - 1.15 * this.asideNow;
+      }
       if (arc) {
         const k = arc.weight, slope = ahead / arc.back;
         back = lerp(back, distance * arc.back, k);
@@ -574,6 +657,15 @@ export class CameraRig {
       }
       simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, Math.max(up * 0.5, up + lift - back * this.climb));
       simToWorld(tx + fx * ahead - rx * recenter, ty + fy * ahead - ry * recenter, look, lookY + lift + ahead * this.climb);
+      if (this.catAir !== undefined) {
+        const { tall, wide, fill, side } = CAT_CHASE, tan = Math.tan(fov * DEG * .5), away = Math.max(tall / tan, wide / (tan * aspect)) / (2 * fill);
+        const mid = tall * .47 + this.catAir * .8 + this.catGround;
+        back = away * Math.cos(side); off = away * Math.sin(side);
+        this.followBack = back;
+        simToWorld(tx - fx * back + rx * off, ty - fy * back + ry * off, eye, mid + away * .26);
+        // 아래의 힘 막대에 발이 가리지 않게 조금 올려 담는다
+        simToWorld(tx, ty, look, mid - away * tan * .12);
+      }
     } else {
       // 습격 전선과 집을 함께 담도록 가로가 긴 화면에서도 상하 시야를 유지한다.
       if (this.mode === 'shot') fov = capFov(this.shotFov, aspect, MAX_ACROSS_FOLLOW);
@@ -616,23 +708,26 @@ export class CameraRig {
     }
     // 파편을 뚫고 나온 광선의 옆을 스친다. 선두 기준으로 반경과 방위각을 따로 바꿔
     // 시점이 광선 안을 관통하지 않게 하고, 매 프레임 계산한 후방 추적 궤도에 합류한다.
-    if (this.mode === 'follow' && this.launchAge >= 0 && this.launchAge < FLYBY_SECONDS) {
-      const t = this.launchAge, step = THREE.MathUtils.smoothstep;
+    if (this.mode === 'follow' && this.launchAge >= 0 && this.passTime < FLYBY_SECONDS) {
+      const t = this.passTime, step = THREE.MathUtils.smoothstep, rush = this.rush;
       // 수평선을 고정한 채 한 호로 돈다. 선두가 화면을 덮기 전에 추적 거리로 이어간다.
-      const turn = step(t, 0, FLYBY_SECONDS), settle = step(t, .34, FLYBY_SECONDS);
+      const turn = rush > 0 ? 1 - (1 - Math.min(1, t / FLYBY_SECONDS)) ** 2.4 : step(t, 0, FLYBY_SECONDS), settle = step(t, .34, FLYBY_SECONDS);
       const x = this.eye.x - tx, z = this.eye.z + ty;
       const rear = Math.atan2(x * rx - z * ry, z * fy - x * fx);
-      const angle = lerp(Math.PI - .12, rear, turn);
-      const near = 10.5 + 22.5 * Math.max(0, 1 - t / .49) ** 2;
+      // 덮쳐 오기: 앞길에 낮게 버틴 렌즈로 광선의 머리가 점점 빠르게 다가와 화면을 꽉 채운다. 거기서 한순간에 옆으로 비키며 화면이 넓어진다
+      const loom = rush > 0 ? 1 - step(t, 0, .2) : 0, k = rush > 0 ? Math.min(1, this.launchAge / (rush * .8)) : 1;
+      const angle = lerp(Math.PI - (rush > 0 ? .07 : .12), rear, turn);
+      const near = rush > 0 ? lerp(10.5, 46 - 41 * k ** 1.2 - .6 * THREE.MathUtils.clamp(this.launchAge / rush * 5 - 4, 0, 1), loom)
+        : 10.5 + 22.5 * Math.max(0, 1 - t / .49) ** 2;
       const radius = lerp(near, Math.hypot(x, z), settle);
       const ahead = -radius * Math.cos(angle), side = radius * Math.sin(angle);
       const h = this.followH - this.aimHeight;
-      const up = lerp(2.32 + h, this.eye.y, settle);
+      const up = lerp(2.32 - .7 * loom + h, this.eye.y, settle);
       const rearRay = this.v.subVectors(this.look, this.eye).normalize();
       simToWorld(tx + fx * ahead + rx * side, ty + fy * ahead + ry * side, this.eye, up);
       simToWorld(tx, ty, this.look, 3.65 + h);
       this.look.sub(this.eye).normalize().lerp(rearRay, step(t, .42, FLYBY_SECONDS)).normalize().add(this.eye);
-      this.fov = lerp(lens(53, aspect), this.fov, turn);
+      this.fov = lerp(lerp(lens(53, aspect), capFov(88, aspect, MAX_ACROSS_FOLLOW), rush > 0 ? step(t, 0, .16) : 0), this.fov, turn);
       roll *= settle;
     }
     this.roll = roll;
@@ -652,7 +747,7 @@ export class CameraRig {
     // 바짝 붙은 연출 카메라에서는 같은 흔들림도 화면을 통째로 튀게 하므로 거리만큼 줄인다
     const close = this.mode === 'shot' ? Math.min(1, this.eye.distanceTo(this.look) / 3) : 1;
     const launch = this.mode === 'follow' && this.launchAge >= 0
-      ? THREE.MathUtils.smoothstep(this.launchAge, .4, FLYBY_SECONDS) : 1;
+      ? THREE.MathUtils.smoothstep(this.passTime, .4, FLYBY_SECONDS) : 1;
     const s = (this.trauma * this.trauma * (SHAKE_MAX + TEAM_SHAKE * this.dramaNow) + Math.max(0, this.rumble)) * this.userShake * close * launch;
     if (s > 0) {
       // 카메라의 좌우·상하 축에서만 흔든다. 렌더 프레임 수와 무관하게 같은 파형을 쓴다.

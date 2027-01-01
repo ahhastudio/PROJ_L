@@ -2,7 +2,8 @@
 // 맞는 순간 하얗게 번쩍이고, 팔다리를 허우적거리며 날아가고, 직업마다 다르게 변한다:
 // 검은 몸이 얼어 자른 면에서 빛이 새고, 화살은 몸이 흑백으로 깜빡이며 감전되고, 불은 까맣게 그을려 재로 흩어진다.
 import * as THREE from 'three';
-import { FLING_KINDS, flingSize, passShare, passTurn, stepFling, type Fling, type FlingKind } from '../fling';
+import { FLING_KINDS, RELIC_DYES, flingSize, passShare, passTurn, stepFling, type Fling, type FlingKind, type RelicDye } from '../fling';
+import { IceBlocks } from './ice-block';
 import { flungModel } from './flung-pose';
 import { STANDARD_BUILD, type MonsterBuild } from './monster-build';
 import { simToWorld, type Stage } from './scene';
@@ -24,6 +25,20 @@ export const FLING_COLORS: Record<FlingKind, FxColors> = {
   paw: { hot: 0xffffff, warm: 0xfff0c4, deep: 0xf0b56a, ink: 0x4a2a30 },
 };
 
+/** 유물에 물든 몸의 색과, 그 몸이 보이는 모습(감전, 그림자, 얼음) */
+export const DYE_COLORS: Record<RelicDye, FxColors> = {
+  volt: { hot: 0xfffdd8, warm: 0xffdc1c, deep: 0xff9a00, ink: 0x9a5200 },
+  abyss: { hot: 0xf0c4ff, warm: 0xb23cff, deep: 0x6a14c8, ink: 0x1e0538 },
+  frost: { hot: 0xffffff, warm: 0xc4fbff, deep: 0x7fe6ee, ink: 0x2a7f98 },
+};
+const DYE_LOOK: Record<RelicDye, FlingKind> = { volt: 'shock', abyss: 'swept', frost: 'slice' };
+/** 유물 효과가 스친 자리가 몸을 물들이는 시간(초)과, 여러 유물을 지녀도 제 빛깔로 두는 몫 */
+const DYE_SECONDS = .22, DYE_SHARE = .82;
+/** 셰이더에 넘기는 종류: 모습 + 8 x 물감 */
+const lookCode = (f: Fling): number => FLING_KINDS.indexOf(f.dye ? DYE_LOOK[f.dye] : f.kind) + (f.dye ? 8 * (1 + RELIC_DYES.indexOf(f.dye)) : 0);
+const CODE = /* glsl */ `int code = int(%s + .5), dye = code / 8, kind = code - dye * 8, row = dye > 0 ? 4 + dye : kind;
+  vec3 hot = uFlingC[row * 4], warm = uFlingC[row * 4 + 1], deep = uFlingC[row * 4 + 2], ink = uFlingC[row * 4 + 3];`;
+
 const VERT_PARS = /* glsl */ `
 attribute vec3 aPose, aPoseN;
 attribute vec4 aLook, aMove;
@@ -38,14 +53,15 @@ const POSED = /* glsl */ `
   vBody = transformed / tall;
   vLook = aLook;
   vCut = vec4((vBody.y - .5) * cos(aMove.y) + vBody.x * sin(aMove.y) + .05 * sin(vBody.x * 9. + vBody.z * 7.), aMove.z, aMove.w, 0.);
-  if (aLook.x > .5 && aLook.x < 1.5 && aLook.y < .42) {
+  float look = mod(aLook.x, 8.);
+  if (look > .5 && look < 1.5 && aLook.y < .42) {
     // 감전: 몸이 마디마디 어긋나며 떤다
     float beat = floor(aLook.y * 34.), band = floor(vBody.y * 9.);
     transformed.xz += (vec2(flingHash(vec3(beat, band, aMove.w * 91.)), flingHash(vec3(band, beat, aMove.w * 57.))) - .5) * tall * .17 * (.5 + .5 * aLook.w);
   }
 `;
 const FRAG_PARS = /* glsl */ `
-uniform vec3 uFlingC[20];
+uniform vec3 uFlingC[32];
 varying vec4 vLook, vCut;
 varying vec3 vBody;
 float flingHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -59,14 +75,15 @@ const FRAG_CUT = /* glsl */ `
 `;
 const FRAG_LOOK = /* glsl */ `
 {
-  int kind = int(vLook.x + .5);
-  vec3 hot = uFlingC[kind * 4], warm = uFlingC[kind * 4 + 1], deep = uFlingC[kind * 4 + 2], ink = uFlingC[kind * 4 + 3];
+  ${CODE.replace('%s', 'vLook.x')}
   float t = vLook.y, left = vLook.z, zeal = vLook.w, seed = vCut.z * 40.;
   vec3 col = gl_FragColor.rgb;
   float lum = dot(col, vec3(.3, .55, .15)), line = 0.;
   #ifdef FLING_FACE
     line = 1. - smoothstep(.16, .3, lum);   // 얼굴 위 검은 선(눈·입): 몸이 어두워지면 밝게 뒤집어 표정을 남긴다
   #endif
+  if (dye == 3) { gl_FragColor.rgb = mix(col * vec3(1.25, 1.35, 1.5) + vec3(.03, .06, .08), hot, 1. - smoothstep(.03, .08, t)); }      // 얼음 속에 갇힌 몸은 제 빛깔이 비친다
+  else {
   float n = flingNoise(vBody * 6. + seed), fine = flingNoise(vBody * 17. + seed);
   #ifdef FLING_FLAT
     float rim = 0.;   // 빛을 받지 않는 재질에는 시선 방향이 없다
@@ -86,8 +103,8 @@ const FRAG_LOOK = /* glsl */ `
     // 감전: 먹빛 몸에 흰 뼈대가 비쳤다가 뒤집힌다
     float live = 1. - smoothstep(.34, .46, t), beat = step(.5, fract(t * 13.));
     float bone = step(.62, flingNoise(vec3(vBody.x * 3., vBody.y * 13., vBody.z * 3.) + seed)) * step(abs(vBody.x), .5);
-    vec3 dark = mix(ink * .5, warm, max(max(rim, bone), line)), flash = mix(hot, warm, step(.45, 1. - lum) * .5);
-    col = mix(mix(col * vec3(.42, .42, .5), warm, rim * .5 * step(.7, fract(t * 9. + seed))), mix(dark, flash, beat), live);
+    vec3 dark = mix(dye > 0 ? deep : ink * .5, warm, max(max(rim, bone), line)), flash = mix(hot, warm, step(.45, 1. - lum) * .5);
+    col = mix(mix(dye > 0 ? mix(deep, warm, .3 + lum) : col * vec3(.42, .42, .5), warm, rim * .5 * step(.7, fract(t * 9. + seed))), mix(dark, flash, beat), live);
   } else if (kind == 2) {
     // 그을음: 까맣게 타고 갈라진 틈에 불씨가 남는다
     float burnt = smoothstep(.02, .2, t + n * .06);
@@ -106,13 +123,14 @@ const FRAG_LOOK = /* glsl */ `
   col = mix(kind == 2 ? mix(deep, hot, .4) : kind == 0 ? mix(deep, warm, .4) : hot, col, mix(1., smoothstep(.0, .09, edge), step(.001, gone)));
   // 맞는 순간의 번쩍임: 흰색에서 기술의 색으로
   col = mix(col, hot * 1.25, 1. - smoothstep(.045, .075, t)); col = mix(col, warm, (1. - smoothstep(.075, .13, t)) * step(.06, t) * .7);
-  gl_FragColor.rgb = col;
+  gl_FragColor.rgb = dye == 1 ? col * vec3(1.6, 1.3, 1.2) : col;
+  }
 }
 `;
 
 const palette = (() => {
   const out: THREE.Color[] = [];
-  for (const k of FLING_KINDS) { const c = FLING_COLORS[k]; for (const hex of [c.hot, c.warm, c.deep, c.ink]) out.push(new THREE.Color(hex)); }
+  for (const c of [...FLING_KINDS.map(k => FLING_COLORS[k]), ...RELIC_DYES.map(k => DYE_COLORS[k])]) { for (const hex of [c.hot, c.warm, c.deep, c.ink]) out.push(new THREE.Color(hex)); }
   return { value: out };
 })();
 /** 감전된 몸의 색을 바꾼다(청룡이 깃든 화살에 맞은 몸). */
@@ -164,14 +182,13 @@ function makeStreaks(): { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.
   int a = int(i); vec3 p0 = m[max(a - 1, 0)], p1 = m[a], p2 = m[a + 1], p3 = m[min(a + 2, ${MARKS - 1})];
   vec3 p = .5 * (2. * p1 + (p2 - p0) * k + (2. * p0 - 5. * p1 + 4. * p2 - p3) * k * k + (3. * p1 - p0 - 3. * p2 + p3) * k * k * k), d = normalize(p2 - p1 + vec3(1e-4));
   vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz - p, side3 = normalize(cross(d, eye) + vec3(1e-5));
-  vKind = aStyle.x; vSeed = aStyle.w; vOn = aStyle.z;
+  vCode = aStyle.x; vKind = mod(aStyle.x, 8.); vSeed = aStyle.w; vOn = aStyle.z;
   // 몸에 박힌 가시로 보이지 않게 몸 뒤에서부터 굵어진다
   float w = aStyle.y * pow(1. - t, vKind > 1.5 && vKind < 2.5 ? .45 : .9) * smoothstep(.08, .42, t);
   if (vKind > .5 && vKind < 1.5) { float n = t * 13. + vSeed * 9.; p += side3 * (mix(h31(vec3(floor(n), floor(uTime * 24.), 1.)), h31(vec3(floor(n) + 1., floor(uTime * 24.), 1.)), fract(n)) - .5) * aStyle.y * 7. * smoothstep(0., .15, t); w *= .7; }
   if (vKind > 1.5 && vKind < 2.5) w *= .75 + .5 * n3(vec3(t * 6. - uTime * 3., vSeed * 30., 1.));
   q = p + side3 * e * w * vOn;`, /* glsl */ `
-  int kind = int(vKind + .5); float e = abs(vUv.y * 2. - 1.), t = vUv.x;
-  vec3 hot = uFlingC[kind * 4], warm = uFlingC[kind * 4 + 1], deep = uFlingC[kind * 4 + 2], ink = uFlingC[kind * 4 + 3];
+  float e = abs(vUv.y * 2. - 1.), t = vUv.x; ${CODE.replace('%s', 'vCode')}
   vec3 col = mix(hot, warm, soft(.42, e + t * .4)); col = mix(col, deep, soft(.76, e + t * .3)); float a = 1. - smoothstep(.55, 1., t);
   if (kind == 2) {
     float n = n3(vec3(t * 9. - uTime * 4., vUv.y * 3., vSeed * 50.)), cool = t * 1.5 + n * .5;
@@ -179,7 +196,7 @@ function makeStreaks(): { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.
     col = cool < .34 ? hot : cool < .52 ? warm : cool < .7 ? deep : mix(vec3(.13, .1, .12), vec3(.42, .37, .41), step(.45, n + .25 * (1. - e)));
     a = 1.;
   }
-  gl_FragColor = vec4(col, a * min(1., vOn * 1.6));`, 'varying float vKind, vSeed;\nuniform vec3 uFlingC[20];', `attribute vec4 aStyle; ${Array.from({ length: MARKS }, (_, i) => `attribute vec3 aM${i};`).join(' ')}`);
+  gl_FragColor = vec4(col, a * min(1., vOn * 1.6));`, 'varying float vKind, vCode, vSeed;\nuniform vec3 uFlingC[32];', `attribute vec4 aStyle; ${Array.from({ length: MARKS }, (_, i) => `attribute vec3 aM${i};`).join(' ')}`);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'fling-streaks';
   mesh.frustumCulled = false;
@@ -211,6 +228,32 @@ export class FlingBodies {
   private static readonly UP = new THREE.Vector3(0, 1, 0);
 
   constructor(private readonly stage: Stage) {}
+
+  private clock = 0;
+  private readonly dyes: { x: number; y: number; r: number; dye: RelicDye; at: number }[] = [];
+  private ice?: IceBlocks;
+  /** 지금 쓰러지는 몸은 서리에 맞았다(서리 유물을 지닌 공격) */
+  frosty = false;
+
+  /** 유물 효과가 스친 자리: 그 자리에서 방금 날아가거나 곧 날아갈 몸을 물들인다. */
+  stain(x: number, y: number, r: number, dye: RelicDye): void {
+    this.dyes.push({ x, y, r, dye, at: this.clock });
+    if (this.dyes.length > 48) this.dyes.shift();
+    for (const { f } of this.bodies) if (f.t < .1) this.stained(f);
+  }
+
+  /** 여러 유물이 겹친 자리에서는 몸마다 하나씩 나눠 갖고, 다섯에 하나쯤은 제 빛깔로 둔다. */
+  private stained(f: Fling): void {
+    if (f.kind === 'swept' || f.kind === 'paw') return;
+    const near = new Set<RelicDye>();
+    for (const d of this.dyes) if (this.clock - d.at < DYE_SECONDS && Math.hypot(d.x - f.x, d.y - f.y) < d.r) near.add(d.dye);
+    if (this.frosty) near.add('frost');
+    // 갈라진 몸, 큰 몸, 렌즈 곁을 스치는 몸은 얼음에 가두지 않는다
+    if (f.half < 0 || (f.t > 0 && f.half !== 0) || f.heavy || f.pass) near.delete('frost');
+    const roll = f.seed * 7.31 % 1;
+    if (!near.size || roll > DYE_SHARE) return;
+    f.dye = RELIC_DYES.filter(d => near.has(d))[Math.min(near.size - 1, Math.floor(roll / DYE_SHARE * near.size))];
+  }
 
   /** 먼 몸일수록 높이 크게 날린다. 기술을 쫓을 때는 카메라가 높은 만큼이다. */
   lift(x: number, y: number, riding: boolean): number {
@@ -248,7 +291,11 @@ export class FlingBodies {
     if (!heavy && this.room < 1) return false;
     // 큰 몸은 자리를 더 차지한다: 큰 몬스터만 사는 구역에서도 기술이 몸에 묻히지 않는다
     this.room -= Math.min(2.4, Math.max(1, flings[0].height * flings[0].big / 2.6));
+    let whole = false;
     for (const f of flings) {
+      if (whole) break;
+      this.stained(f);
+      if (f.dye === 'frost' && f.half !== 0) { f.half = 0; whole = true; }      // 언 몸은 갈라지지 않고 통째로 얼음에 갇힌다
       if (this.bodies.length >= MAX_BODIES) {
         // 가장 오래된 보통 몸을 거둔다
         const i = this.bodies.findIndex(b => !b.f.heavy);
@@ -259,7 +306,7 @@ export class FlingBodies {
     return true;
   }
 
-  clear(): void { this.bodies.length = 0; this.draw(); }
+  clear(): void { this.bodies.length = this.dyes.length = 0; this.draw(); }
 
   /** 로딩하는 동안 그림자와 꼬리를 만들어 둔다. */
   prepare(): void { this.streaks ??= this.addStreaks(); this.shadows ??= this.addShadows(); }
@@ -273,6 +320,7 @@ export class FlingBodies {
 
   /** riding: 카메라가 기술을 쫓고 있다. chasing: 그것이 확실하다(느린 컴퓨터에서는 한 프레임에 200m도 간다). dx, dy: 이번 프레임에 초점이 간 거리(카메라가 없을 때만 쓴다) */
   update(dt: number, riding: boolean, dx = 0, dy = 0, chasing = false): void {
+    this.clock += dt;
     this.room = Math.min(BURST, this.room + REFILL * dt);
     this.lookFrom();
     if (this.stage.camera) {
@@ -333,6 +381,8 @@ export class FlingBodies {
 
   private draw(): void {
     for (const l of this.layers.values()) l.mesh.count = 0;
+    this.ice?.clear();
+    this.ice?.commit();
     if (!this.bodies.length) {
       for (const l of this.layers.values()) {
         l.mesh.visible = l.raw;
@@ -369,7 +419,12 @@ export class FlingBodies {
       l.mesh.setMatrixAt(i, this.m4.compose(mid.add(this.pos), this.turn, this.scl));
       // 고양이에게 차인 몸은 부서져 흩어지지 않고 작아지며 사라진다
       const left = f.kind === 'paw' ? 1 : Math.min(1, (f.life - f.t) / (f.life * .36));
-      l.look.setXYZW(i, FLING_KINDS.indexOf(f.kind), f.t, left, f.zeal);
+      l.look.setXYZW(i, lookCode(f), f.t, left, f.zeal);
+      if (f.dye === 'frost' && f.half === 0) {
+        if (!this.ice) { this.ice = new IceBlocks(MAX_BODIES); this.stage.origin.add(this.ice.mesh); }
+        const tall = f.height * size * 1.12;
+        this.ice.add(this.m4.compose(this.pos, this.turn, this.scl.set(tall * .74, tall, tall * .74)), left);
+      }
       // 얼어붙은 몸은 굳은 채 돌고, 나머지는 팔다리를 허우적거린다
       const stiff = f.kind === 'slice' ? .75 * f.zeal : 0, flail = .5 - .5 * Math.cos((f.t + f.seed) * (f.heavy ? 9 : 17));
       const pose = f.kind === 'shock' && f.t < .4 ? 1 : flail;
@@ -384,13 +439,14 @@ export class FlingBodies {
       const wide = f.half < 0 || !trails ? 0 : Math.sqrt(f.height) * (f.kind === 'char' ? .07 + .15 * f.zeal : f.kind === 'shock' ? .025 + .03 * f.zeal : .015 + .025 * f.zeal) * size;
       if (wide > 0 && n < MAX_BODIES) {
         st.marks.array.set(marks, n * MARKS * 3);
-        st.style.setXYZW(n++, FLING_KINDS.indexOf(f.kind), wide, Math.min(1, left * 1.4) * THREE.MathUtils.smoothstep(f.t, f.freeze, f.freeze + .08), f.seed);
+        st.style.setXYZW(n++, lookCode(f), wide, Math.min(1, left * 1.4) * THREE.MathUtils.smoothstep(f.t, f.freeze, f.freeze + .08), f.seed);
       }
     }
     for (const l of this.layers.values()) {
       l.mesh.visible = l.mesh.count > 0;
       if (l.mesh.visible) l.mesh.instanceMatrix.needsUpdate = l.look.needsUpdate = l.move.needsUpdate = true;
     }
+    this.ice?.commit();
     st.mesh.visible = n > 0;
     st.mesh.geometry.instanceCount = n;
     st.marks.needsUpdate = st.style.needsUpdate = true;

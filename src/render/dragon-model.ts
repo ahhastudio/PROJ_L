@@ -96,12 +96,12 @@ export class DragonModel {
       const name = m.name, ink = INK.has(name);
       this.parts.set(name, m);
       const mat = ink ? new THREE.MeshBasicMaterial({ vertexColors: true }) : toonMaterial(0xffffff, { vertexColors: true });
-      if (DETAILED && !ink) mat.defines = { ...mat.defines, ...(name === 'hide' || name === 'jaw' ? { INK_WYRM: 1 } : name === 'film' ? { INK_WEB: 1 } : {}) };
+      if (DETAILED && !ink) mat.defines = { ...mat.defines, ...(name === 'hide' || name === 'jaw' ? { INK_WYRM: 1, GIANT_NEAR: '.2' } : name === 'film' ? { INK_WEB: 1, GIANT_NEAR: '.2' } : {}) };
       mat.onBeforeCompile = shader => clearAir(shader, this.haze);
       m.material = mat;
       if (mat instanceof THREE.MeshToonMaterial) this.skins.push(mat);
       if (ink || name === 'shut') continue;
-      addOutline(m, name === 'trim' || name === 'limb' ? .014 : .02);
+      addOutline(m, name === 'trim' || name === 'limb' ? .014 : .02, undefined, true);
       const line = m.children.at(-1) as THREE.Mesh, shared = line.material as THREE.Material, own = shared.clone();
       own.onBeforeCompile = (shader, renderer) => { shared.onBeforeCompile(shader, renderer); clearAir(shader, this.haze); };
       own.customProgramCacheKey = () => shared.customProgramCacheKey() + '-dragon';

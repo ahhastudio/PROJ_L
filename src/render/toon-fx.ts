@@ -505,7 +505,7 @@ void main() {
 // ── 알갱이 그림 ───────────────────────────────────────────────────
 
 /** 알갱이 모양. puff 뭉게연기, star 네모별 반짝임, burst 만화 터짐, flare 폭발 섬광, ember 불똥 방울. */
-export type FxShape = 'puff' | 'star' | 'popStar' | 'burst' | 'flare' | 'ember' | 'shock' | 'impact' | 'defeat';
+export type FxShape = 'puff' | 'star' | 'popStar' | 'burst' | 'flare' | 'ember' | 'shock' | 'impact' | 'defeat' | 'note' | 'note2' | 'nap' | 'bang';
 const textures = new Map<FxShape, THREE.Texture>();
 const INK = '#2b1a20';
 
@@ -519,7 +519,43 @@ function spiky(g: CanvasRenderingContext2D, points: number, outer: number, inner
   g.closePath();
 }
 
+/** 음표. 검은 테두리를 두른 흰 그림이라 물들일 수 있다. */
+function musicNote(g: CanvasRenderingContext2D, pair: boolean): void {
+  const heads = pair ? [[34, 96], [86, 86]] : [[48, 96]];
+  g.lineJoin = g.lineCap = 'round';
+  for (const ink of [true, false]) {
+    g.strokeStyle = g.fillStyle = ink ? INK : '#fff';
+    for (const [x, y] of heads) {
+      g.beginPath(); g.ellipse(x, y, ink ? 24 : 17, ink ? 19 : 12, -.35, 0, Math.PI * 2); g.fill();
+      g.lineWidth = ink ? 21 : 8; g.beginPath(); g.moveTo(x + 13, y - 5); g.lineTo(x + 13, pair ? y - 62 : 24); g.stroke();
+    }
+    g.lineWidth = ink ? 27 : 14; g.beginPath();
+    if (pair) { g.moveTo(47, 37); g.lineTo(99, 27); } else { g.lineWidth = ink ? 23 : 10; g.moveTo(61, 26); g.quadraticCurveTo(66, 46, 88, 58); }
+    g.stroke();
+  }
+}
+
+/** 졸음(Zzz)과 느낌표. 검은 테두리를 두른다. */
+export function emoteLabel(c: CanvasRenderingContext2D, sleep: boolean): void {
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.lineJoin = 'round';
+  c.strokeStyle = '#231c35';
+  c.fillStyle = sleep ? '#e1faff' : '#ffda47';
+  const letters = sleep ? [[22, 91, 31], [55, 68, 44], [94, 34, 57]] : [[64, 68, 110]];
+  for (const [x, y, size] of letters) {
+    c.font = 'italic 900 ' + size + 'px sans-serif';
+    c.lineWidth = size * .18;
+    c.strokeText(sleep ? 'Z' : '!', x, y);
+    c.fillText(sleep ? 'Z' : '!', x, y);
+  }
+}
+
 const DRAW: Record<FxShape, (g: CanvasRenderingContext2D) => void> = {
+  note: (g) => musicNote(g, false),
+  note2: (g) => musicNote(g, true),
+  nap: (g) => emoteLabel(g, true),
+  bang: (g) => emoteLabel(g, false),
   // 충격파는 바깥 반지름을 유지하고, 안쪽을 붓이 마른 것처럼 끊는다.
   shock(g) {
     const arc = (start: number, span: number, r: number, width: number, color: string) => {

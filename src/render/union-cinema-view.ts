@@ -91,9 +91,9 @@ export class UnionCinema {
     this.fx.sink(0);
     this.stage.mood.tint(unionPalette(id).warm);
     this.assault = assaultOf(this.party.main, members.length);
-    this.helpers = members.length === 3 ? members.filter((c) => c !== this.party.main) : [];
-    // 2인은 [주인공, 동료], 3인은 [동료, 동료]가 맨손으로 자세를 잡는다
-    this.bare = this.assault === 'beam' ? [this.party.main, ...members.filter((c) => c !== this.party.main)] : this.helpers;
+    // 2인은 [주인공, 동료]가 맨손으로 자세를 잡는다. 3인은 컷인에서 저마다 제 무기로 한 방씩 쏜다(주인공에게 기를 이어 주지 않는다)
+    this.helpers = [];
+    this.bare = this.assault === 'beam' ? [this.party.main, ...members.filter((c) => c !== this.party.main)] : [];
     if (this.bare.length < 2) return;
     this.party.channel(this.bare);
     this.ki.begin(ox, oy, unionPalette(id), [this.colorOf(this.bare[0]), this.colorOf(this.bare[1])]);

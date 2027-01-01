@@ -136,7 +136,9 @@ it('기술이 스치면 묶어 그리는 무리도 들썩였다가 제자리로 
   view.update(0, 0, .1);
   mesh.getMatrixAt(0, matrix);
   const middle = new THREE.Vector3(0, .65, 0).applyMatrix4(matrix);
-  expect(middle.x).toBeGreaterThan(4.1);
+  // 기술이 가던 쪽(북쪽, -z)으로 밀리고 바깥으로는 조금만 벌어진다
+  expect(middle.z).toBeLessThan(-80.1);
+  expect(middle.x).toBeGreaterThan(4.02);
   expect(middle.y).toBeGreaterThan(.8);
   view.followShots([]);
   for (let i = 0; i < 40; i++) view.update(0, 0, .05);

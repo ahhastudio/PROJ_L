@@ -330,6 +330,11 @@ export class SpectacleView implements ImpactSink {
     this.screen.state.cutCount = 0;
   }
 
+  /** 컷인 칸의 차례대로 선 직업 */
+  get order(): readonly ClassId[] { return this.cast; }
+  /** 번쩍임을 끈 설정 */
+  get calm(): boolean { return this.t.flash <= 0; }
+
   /** 렌더 직전(프레임마다): 컷인 얼굴을 그리고 덧그림 값을 셰이더로. */
   beforeRender(dt: number): void {
     this.avgDt += (dt - this.avgDt) * 0.1;

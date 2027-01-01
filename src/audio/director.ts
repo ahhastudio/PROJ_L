@@ -53,7 +53,7 @@ export class SoundDirector {
 
   skipCut(): void { this.nextCut = Infinity; }
 
-  cut(count: number, progress: number): void {
+  cut(count: number, progress: number, members: readonly ClassId[] = []): void {
     const marks = cuts[count];
     // 프레임을 건너뛰면 지난 소리를 몰아 틀지 않고 가장 최근 박자만 맞춘다.
     let cue: Cue | undefined;
@@ -61,6 +61,9 @@ export class SoundDirector {
     if (count === 3 && cue === 'rush') {
       const left = this.nextCut === 1;
       this.out.play(cue, .43, left ? 1.16 : 1.34, left ? -.48 : .48);
+      // 동료가 제 무기로 한 방 쏜다
+      const own = members[this.nextCut - 1];
+      if (own) this.out.play(own, .6, 1, left ? -.48 : .48);
     } else if (cue) this.out.play(cue, cue === 'roar' ? .52 : .41, count === 4 ? .89 : 1);
   }
 
@@ -77,6 +80,40 @@ export class SoundDirector {
     const cue = cls !== 'union' ? cls : count === 2 ? 'duo' : count === 3 ? 'trio' : 'union';
     const gain = support ? .19 : cls === 'union' ? .65 : .46;
     this.out.play(cue, automatic ? gain * .3 : gain);
+  }
+
+  /** 날고 있는 큰 한 방의 사람 수: 많을수록 바람이 두껍고 낮다 */
+  private crew = 1;
+  private airborne = false;
+
+  /** 끝까지 모은 한 발이나 합동기가 나가는 순간: 무기 소리 밑에 폭발과 긴 울림을 깐다. 사람이 많을수록 두껍고 낮고 길다. */
+  blow(cls: Attacker, members: readonly ClassId[] = []): void {
+    const n = Math.max(1, members.length), out = this.out, layer = (after: number, key: Cue, volume: number, rate: number, pan = 0) => out.layer?.(after, key, volume, rate, pan);
+    this.crew = n;
+    this.airborne = false;
+    if (n < 2) {
+      if (cls !== 'union') layer(0, cls, .66, .92);
+      layer(0, 'blast', .44, .62);
+      layer(.04, 'rush', .34, .9);
+      out.duck?.(.45);
+      return;
+    }
+    layer(0, n === 2 ? 'duo' : n === 3 ? 'trio' : 'union', .74 + .06 * n, 1);
+    members.forEach((m, i) => layer(.035 * i, m, .34, .9, -.5 + i / (n - 1)));
+    layer(0, 'blast', .42 + .08 * n, .7 - .05 * n);
+    layer(.03, 'castle', .2 + .13 * n, .95 - .06 * n);
+    if (n > 2) layer(.12, 'pack', .3, .85);
+    if (n > 3) layer(.08, 'roar', .42, .62);
+    out.duck?.(.4 + .25 * n);
+  }
+
+  /** 날아간 큰 한 방이 멎으며 터지는 마무리 */
+  land(members: number): void {
+    const union = members > 1, out = this.out;
+    out.layer?.(0, 'finale', union ? .85 : .5, union ? .92 : 1);
+    out.layer?.(0, 'blast', union ? .4 + .08 * members : .36, union ? .55 : .64);
+    if (union) out.layer?.(.05, 'castle', .25 + .12 * members, .74);
+    out.duck?.(union ? 1.1 : .5);
   }
 
   /** 같은 프레임에서 재질·몬스터·폭발별로 가장 선명한 한 건만 남긴다. */
@@ -98,7 +135,9 @@ export class SoundDirector {
     this.charged = charge >= 1;
     this.out.sustain('charge', charge > 0 ? .055 + .095 * charge : 0, .82 + charge * .52);
     const wind = Math.min(1, speed / 500);
-    this.out.sustain('flight', speed > 0 ? .066 + wind * .064 : 0, .88 + .48 * wind);
+    if (speed > 0) this.airborne = true;
+    else if (this.airborne) { this.airborne = false; this.crew = 1; }
+    this.out.sustain('flight', speed > 0 ? (.066 + wind * .064) * (1 + .75 * (this.crew - 1)) : 0, (.88 + .48 * wind) * (1 - .1 * (this.crew - 1)));
     for (const { key, volume, pan } of this.impacts.values()) {
       // 별도 음높이 순환으로 게임 난수열은 그대로 유지한다.
       this.variant = (this.variant + 7) % 19;

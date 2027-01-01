@@ -58,9 +58,9 @@ export function monsterStencil(): THREE.Object3D['onBeforeRender'] {
 const outlineMaterials = new Map<string, THREE.MeshBasicMaterial>();
 const outlineGeometries = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
-/** 법선 방향으로 thickness만큼 부풀린 뒷면만 그리는 재질. */
-function outlineMaterial(thickness: number, ref: number): THREE.MeshBasicMaterial {
-  const key = `${thickness}:${ref}`;
+/** 법선 방향으로 thickness만큼 부풀린 뒷면만 그리는 재질. giant: 아주 큰 몸(용과 둥지)은 다가갈수록 선이 화면을 덮으므로, 보이는 굵기가 가까이 선 고양이의 선을 넘지 않게 줄인다 */
+function outlineMaterial(thickness: number, ref: number, giant = false): THREE.MeshBasicMaterial {
+  const key = `${thickness}:${ref}:${giant}`;
   let mat = outlineMaterials.get(key);
   if (mat) return mat;
   mat = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
@@ -72,18 +72,29 @@ function outlineMaterial(thickness: number, ref: number): THREE.MeshBasicMateria
   }
   // 두께는 값으로 넘긴다: 글로 박으면 두께마다 셰이더가 하나씩 생긴다. y는 눈길 방향으로 뒤로 미는 거리
   const uOutline = { value: new THREE.Vector2(+thickness.toFixed(4), +(thickness * OUTLINE_PUSH).toFixed(4)) };
+  if (giant) mat.defines = { GIANT_NEAR: '.04' };
+  const line = giant ? 'outlineWide' : 'uOutline.x', push = giant ? `outlineWide * ${OUTLINE_PUSH}.` : 'uOutline.y';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uOutline = uOutline;
     shader.vertexShader = 'uniform vec2 uOutline;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
-      `#include <begin_vertex>\ntransformed += normalize(normal) * uOutline.x${ILLUSTRATED ? ' * (1.03 - .23 * normal.y - .09 * normal.x)' : ''};`,
+      `#include <begin_vertex>\n${giant ? `mat4 outlineAt = modelViewMatrix;
+#ifdef USE_INSTANCING
+  outlineAt = outlineAt * instanceMatrix;
+#endif
+float outlineWide = min(uOutline.x, max(-(outlineAt * vec4(position, 1.)).z, 6.) * .0036 / length(outlineAt[0].xyz));
+#ifdef USE_INSTANCING
+  // 렌즈가 파묻힌 금화는 껍데기 안쪽이 화면을 까맣게 덮으므로 선을 그리지 않는다
+  if (length(outlineAt[3].xyz) < length(outlineAt[0].xyz) * 1.7) { transformed *= 0.; outlineWide = 0.; }
+#endif
+` : ''}transformed += normalize(normal) * ${line}${ILLUSTRATED ? ' * (1.03 - .23 * normal.y - .09 * normal.x)' : ''};`,
     ).replace(
       // 눈길 방향으로 두께의 몇 배만큼 뒤로 민다: 윤곽에서는 그대로 보이고, 코처럼 튀어나온 곳의 껍데기가 얼굴을 뚫고 나와 고리를 그리지 않는다
       '#include <project_vertex>',
-      '#include <project_vertex>\nmvPosition.xyz += normalize(mvPosition.xyz) * uOutline.y * length(modelViewMatrix[0].xyz);\ngl_Position = projectionMatrix * mvPosition;',
+      `#include <project_vertex>\nmvPosition.xyz += normalize(mvPosition.xyz) * ${push} * length(modelViewMatrix[0].xyz);\ngl_Position = projectionMatrix * mvPosition;`,
     );
   };
-  mat.customProgramCacheKey = () => 'outline';
+  mat.customProgramCacheKey = () => giant ? 'outline-giant' : 'outline';
   outlineMaterials.set(key, mat);
   return mat;
 }
@@ -112,7 +123,7 @@ export function outlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeome
  * mesh의 자식으로 외곽선 메시를 붙인다. InstancedMesh면 인스턴스 행렬과 개수를 공유하고,
  * SkinnedMesh면 같은 뼈대에 묶여 함께 움직인다(SkeletonUtils.clone이 복제본의 뼈대로 다시 묶는다).
  */
-export function addOutline(mesh: THREE.Mesh, thickness = 0.06, silhouette?: keyof typeof silhouettes): void {
+export function addOutline(mesh: THREE.Mesh, thickness = 0.06, silhouette?: keyof typeof silhouettes, giant = false): void {
   const geo = outlineGeometry(mesh.geometry);
   const ref = silhouette ? silhouettes[silhouette] : 0;
   if (ref) {
@@ -123,7 +134,7 @@ export function addOutline(mesh: THREE.Mesh, thickness = 0.06, silhouette?: keyo
       fill.stencilZPass = THREE.ReplaceStencilOp;
     }
   }
-  const mat = outlineMaterial(thickness, ref);
+  const mat = outlineMaterial(thickness, ref, giant);
   let outline: THREE.Mesh;
   if (mesh instanceof THREE.SkinnedMesh) {
     const skinned = new THREE.SkinnedMesh(geo, mat);

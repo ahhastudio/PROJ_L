@@ -189,13 +189,13 @@ describe('마당의 집 지키기', () => {
     expect(new Set(near.map((m) => Math.floor((Math.atan2(m.wx, m.wy) + Math.PI) / (Math.PI / 2)) % 4)).size).toBe(4);
   }, 60000);
 
-  it('울타리가 뚫리면 구경하지 않고 몰려들고, 집이 꽉 차면 남은 울타리를 부순다', () => {
+  it('울타리가 뚫리면 구경하지 않고 몰려들고, 마당이 꽉 차면 남은 울타리를 부순다', () => {
     const { world, guests, siege, stats } = yard();
     const tough = { ...stats, house: { ...stats.house, hp: 1e6 } }, fence = data.balance.yardRadius;
     let broke = Infinity, rails = 0, house = 0, rail = 0, raiders = 0;
     siege.onRail = () => { broke = Math.min(broke, t); rails++; };
     let t = 0;
-    for (; t < broke + 25 && t < 120; t += .05) {
+    for (; t < broke + 70 && t < 160; t += .05) {
       world.step(.05, false);
       guests.step(.05, 0, 11.5, 0, false, false);
       siege.step(.05, guests, tough, CALM);

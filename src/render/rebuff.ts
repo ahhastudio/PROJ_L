@@ -38,6 +38,9 @@ export class Rebuff {
   private readonly fieldVisible: boolean;
   private readonly overVisible: boolean;
 
+  /** 처음 막혔을 때 알리는 제목과 한 줄 */
+  words(): readonly [string, string] | undefined { return this.cast.words; }
+
   constructor(private readonly stage: Stage, private readonly world: World, private readonly at: number, private readonly audio: SoundOutput, private readonly ui: HTMLElement,
               shot: ProjVisual | undefined, private readonly cast: RebuffCast, touch: boolean, private readonly shake: number) {
     const { warm, hot, deep } = rebuffColors(cast);

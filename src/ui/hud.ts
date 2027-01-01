@@ -172,6 +172,8 @@ export interface HudView {
   onTarget?: boolean;
   /** 아직 안 본 새 유물의 수. 유물이 하나도 없으면 undefined라 메뉴가 널리지 않는다. */
   relicsNew?: number;
+  /** 컷씬을 켜 두었는가. 궁수를 얻기 전에는 undefined라 단추가 널리지 않는다. */
+  scenes?: boolean;
   /** 지금 상호작용할 수 있는 것의 이름(없으면 표시하지 않는다) */
   interact?: string;
   guardianCut?: number;
@@ -198,7 +200,7 @@ export interface HudConfig {
   sectors: readonly SectorDef[];     // 네 땅(미니맵)
   onTree?: () => void;               // 스킬 아이콘을 눌렀다
   onMap?: () => void;                // 미니맵이나 지도 단추를 눌렀다
-  onCodex?: () => void; onInteract?: () => void;              // 도감 단추를 눌렀다
+  onCodex?: () => void; onScenes?: () => void; onInteract?: () => void;              // 도감 단추를 눌렀다
   onAlarm?: () => void;              // 습격 알람을 껐다 켠다
   onSlash?: () => void;              // 고블린에게 검을 휘둘렀다
   onPull?: () => void;               // 검기가 맞았다(습격이 raidPull초 가까워진다)
@@ -270,6 +272,8 @@ export class Hud {
   readonly coin: HTMLElement;
   private readonly treeIcon: HTMLElement;
   private readonly codexIcon: HTMLElement;
+  private readonly scenesIcon: HTMLElement;
+  private readonly scenesState: HTMLElement;
   private readonly treeCount: HTMLElement;
   private readonly codexCount: HTMLElement;
   private readonly hung = new Set<HTMLElement>();
@@ -370,6 +374,9 @@ export class Hud {
     this.codexIcon = peg(' hud-codexbtn hud-off', journalIcons.relics, 'Relics', 'Relic shelf', 'C');
     this.codexCount = el('span', 'q-count hud-off', this.codexIcon.firstElementChild as HTMLElement);
     this.codexIcon.addEventListener('click', () => cfg.onCodex?.());
+    this.scenesIcon = peg(' hud-scenes hud-off', journalIcons.scenes, 'Cutscenes', 'Cutscenes', 'X');
+    this.scenesState = el('span', 'hud-state', this.scenesIcon.firstElementChild as HTMLElement);
+    this.scenesIcon.addEventListener('click', () => cfg.onScenes?.());
     const goldLine = el('div', 'hud-gold', washing);
     this.coin = el('span', 'hud-coin', goldLine);
     this.goldText = el('span', 'hud-gold-text', goldLine);
@@ -480,7 +487,7 @@ export class Hud {
     this.frenzyText = el('small', '', this.frenzy);
     this.proc = el('div', 'hud-relic', right);
     this.proc.setAttribute('role', 'status');
-    for (const button of [this.treeIcon, this.codexIcon]) {
+    for (const button of [this.treeIcon, this.codexIcon, this.scenesIcon]) {
       button.tabIndex = 0;
       button.addEventListener('keydown', event => {
         if (event.key !== 'Enter' || event.repeat) return;
@@ -524,7 +531,7 @@ export class Hud {
     this.effortAt = now;
     // 다 써서 쉬는 동안에는 조준점이 흐려진다
     this.crosshair.classList.toggle('spent', n?.left === 0);
-    const roads = yard ? v.fronts ?? [] : [], fresh = (v.frontAge ?? 9) < 5;
+    const roads = yard && !v.cat?.picked ? v.fronts ?? [] : [], fresh = (v.frontAge ?? 9) < 5;
     while (this.fronts.children.length > roads.length) this.fronts.lastChild!.remove();
     while (this.fronts.children.length < roads.length) el('i', '', this.fronts);
     roads.forEach((b, i) => {
@@ -681,11 +688,16 @@ export class Hud {
     for (const b of this.pegNames) b.classList.toggle('long', b.textContent!.length > 7);
     if (yard && !v.raid) {
       this.hang(this.codexIcon, v.relicsNew !== undefined);
+      this.hang(this.scenesIcon, v.scenes !== undefined);
       this.lineSeen = true;
     }
     setShown(this.codexIcon, yard && !v.raid && v.relicsNew !== undefined);
     this.codexIcon.classList.toggle('glow', !!v.relicsNew);
     count(this.codexCount, v.relicsNew ?? 0);
+    setShown(this.scenesIcon, yard && !v.raid && v.scenes !== undefined);
+    setText(this.scenesState, tr(v.scenes ? 'On' : 'Off'));
+    this.scenesState.classList.toggle('on', !!v.scenes);
+    this.scenesIcon.setAttribute('aria-pressed', String(!!v.scenes));
     setShown(this.prompt, yard && !v.raid && v.interact !== undefined);
     if (v.interact) setText(this.promptText, tr(v.interact));
     this.runBox.classList.toggle('yard-tally', yard && !!v.run);
@@ -706,7 +718,8 @@ export class Hud {
     }
 
     // 마당 전용: 조준점·차지·슬롯
-    setShown(this.crosshair, yard && !v.raid);
+    // 고양이는 구경하며 다닌다: 조준점이 몸을 가리지 않게 숨긴다
+    setShown(this.crosshair, yard && !v.raid && !v.cat?.picked);
     setShown(this.bottom, yard);
     this.updateTeam(v);
     if (!yard) return;

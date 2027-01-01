@@ -2,12 +2,16 @@
 // 원점은 기술 자리(땅 위 BODY_HEIGHT m)이고 앞은 -z. 카메라는 뒤(+z)에서 본다.
 import * as THREE from 'three';
 import { addOutline, glowTexture, toonMaterial } from './toon';
-import { FIRE, HOLY, makeBeam, makeFlame, makeSlash } from './toon-fx';
+import { FIRE, HOLY, makeFlame, makeSlash } from './toon-fx';
+import { fireArrow, starArrow } from './union-arrow';
 
 /** 기술 자리의 땅에서의 높이(m). */
 export const BODY_HEIGHT = 2.2;
 /** 폭탄이 통통 튀는 높이(m). */
 const HOP = 1.65;
+/** t초까지 폭탄이 튄 횟수(소수는 다음에 튈 때까지의 몫)와 등불이 흔들린 쪽(-1..1). 카메라가 같은 박자를 탄다. */
+export const bombBounce = (t: number): number => t * 1.08;
+export const lanternSwing = (t: number): number => Math.sin(t * 5);
 /** 몸의 맨 아래와 땅 사이의 틈(m). */
 const GROUND_GAP = .3;
 /**
@@ -16,7 +20,7 @@ const GROUND_GAP = .3;
  */
 const REACH: Record<string, readonly [under: number, side: number]> = {
   sword_archer: [2.33, 1.3], sword_mage: [2.25, 1.35], sword_priest: [1.52, 5.8],
-  archer_mage: [.53, 5.7], archer_priest: [2.31, 1.25], mage_priest: [2.44, 2.1],
+  archer_mage: [1.42, 5.7], archer_priest: [2.31, 1.25], mage_priest: [2.44, 2.1],
   sword_archer_mage: [1.91, .9], sword_archer_priest: [2.05, 1.35], sword_mage_priest: [2.38, 0],
   archer_mage_priest: [2.69, 2],
 };
@@ -25,6 +29,7 @@ const REACH: Record<string, readonly [under: number, side: number]> = {
 const TRIM: Record<string, number> = { mage_priest: .5 };
 
 export interface UnionBody {
+  id: string;
   group: THREE.Group;
   /** 이 크기와 기울기(라디안)에서 몸의 맨 아래가 땅에 묻히지 않는 중심 높이(m). */
   minHeight(scale: number, lean?: number): number;
@@ -230,29 +235,27 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
   },
   // 불똥 화살비: 선두를 중심으로 아홉 발이 진행 축과 평행하게 날고 불꼬리만 맥동한다.
   archer_mage(g) {
-    const head = new THREE.OctahedronGeometry(1).scale(.42, .42, 1.3);
     const arrows = Array.from({ length: 9 }, (_, i) => {
       const lane = i - 4, rank = Math.abs(lane);
       const a = new THREE.Group();
       a.position.set(lane * 1.48, rank % 2 ? 1.42 : .22, -3.9 + rank * 1.23);
       a.scale.setScalar(rank ? 1.04 : 1.59);
-      solid(a, head, 0xffdc5a, [0, 0, -.48], 0xb94000);
-      const tail = makeBeam(FIRE, 9);
-      tail.scale.set(.34, .34, .8);
-      a.add(tail);
+      const arrow = fireArrow(i);
+      arrow.scale.setScalar(1.3);
+      a.add(arrow);
       halo(a, 0xff4d13, 2.1);
       g.add(a);
-      return { tail, rank };
+      return arrow;
     });
-    return (t) => arrows.forEach(({ tail, rank }) => {
-      tail.scale.z = .85 + .16 * Math.sin(t * 13 - rank * 1.3);
+    return (t) => arrows.forEach((arrow, i) => {
+      arrow.rotation.z = t * 2.6 * (i % 2 ? -1 : 1) + i;
+      arrow.position.y = .1 * Math.sin(t * 7 + i * 1.9);
     });
   },
   // 빛줄기 화살: 별 모양 조준진을 관통하는 한 발. 마름모 깃이 빛의 축을 따라 흐른다.
   archer_priest(g) {
-    const beam = makeBeam({ ...HOLY, warm: 0x65eeff, deep: 0x197bd2 }, 24);
-    beam.scale.set(.5, .5, 1);
-    g.add(beam);
+    const { group, arrow, ribbon } = starArrow();
+    g.add(group);
     const seal = new THREE.Group();
     solid(seal, new THREE.TorusGeometry(2.2, .095, 6, 48), 0xffd458, [0, 0, 0], 0x8a5a00);
     solid(seal, new THREE.TorusGeometry(1.74, .055, 6, 40), 0x5adfff, [0, 0, 0], 0x228bd3);
@@ -264,17 +267,11 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
       if (i % 2) m.scale.setScalar(.47);
     }
     g.add(seal);
-    const fletching = Array.from({ length: 3 }, () => {
-      return solid(g, new THREE.TorusGeometry(1, .085, 5, 4), 0xffe873, [0, 0, 0], 0x965401);
-    });
-    halo(g, 0xb3faff, 6, .5);
+    halo(g, 0xb3faff, 3.3, .2);
     return (t) => {
       seal.rotation.z = t * .72;
-      fletching.forEach((m, i) => {
-        const k = (t * 1.25 + i / fletching.length) % 1;
-        m.position.z = k * 8;
-        m.scale.setScalar(1.42 * (1 - k));
-      });
+      arrow.rotation.z = t * 1.3;
+      ribbon.rotation.z = -t * 7;
     };
   },
   // 해돋이 불덩이: 쓰러뜨릴수록 커지는 졸린 해
@@ -332,7 +329,7 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
     g.add(bomb);
     // 고속 추적 중에도 도화선이 보이도록 한 박자에 한 번만 낮게 튄다.
     return (t, _d, twist = 1) => {
-      const u = (t * 1.08) % 1, up = 4 * u * (1 - u);
+      const u = bombBounce(t) % 1, up = 4 * u * (1 - u);
       const k = .085 * (1 - THREE.MathUtils.smoothstep(up, 0, .42));
       bomb.position.y = up * HOP * THREE.MathUtils.smoothstep(twist, .55, 1);
       bomb.scale.set(1 + k, 1 - k, 1 + k);
@@ -381,7 +378,7 @@ const BUILD: Record<string, (g: THREE.Group) => UnionBody['update']> = {
     const glow = halo(l, 0xfff0a0, 10, 0.6);
     g.add(l);
     return (t) => {
-      l.rotation.z = Math.sin(t * 4) * 0.22;
+      l.rotation.z = lanternSwing(t) * 0.27;
       bars.rotation.y = t * 1.5;
       f.scale.setScalar(0.75 + Math.sin(t * 17) * 0.1);
       glow.scale.setScalar(9 + Math.sin(t * 23) * 2);
@@ -412,7 +409,7 @@ export function makeUnionBody(id: string): UnionBody | null {
   const wide = id === 'sword_priest' || id === 'archer_mage';
   const [under, side] = REACH[id], trim = TRIM[id] ?? 1;
   const body: UnionBody = {
-    group,
+    id, group,
     update(t, d, twist = 1) {
       // 중심에 맺힌 빛에서 몸체가 솟고, 날과 꼬리가 한 박자 늦게 펴진다.
       const core = THREE.MathUtils.smoothstep(twist, 0, .74);

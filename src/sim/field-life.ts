@@ -70,6 +70,8 @@ export interface Critter {
 export interface Menace { wx: number; wy: number; ready: number; aim: number }
 
 const TAU = Math.PI * 2;
+/** 고양이가 멈춘 뒤 다가오기까지(초), 궁금해하는 거리(m) */
+const BOLD = 1.1, CURIOUS = 62;
 const hash = (a: number, b: number): number => { let i = Math.imul(a ^ (a >>> 16), 0x7feb352d) ^ Math.imul(b + 0x9e37, 0x846ca68b); i = Math.imul(i ^ (i >>> 15), 0x846ca68b); return ((i ^ (i >>> 16)) >>> 0) / 4294967296; };
 /** 무리 한가운데에서 본 자리를 모임 칸(한 변 3칸)으로 나눈다 */
 const SIDE = SPREAD * Math.SQRT2, SLOT = SIDE / 3;
@@ -84,6 +86,10 @@ export class FieldLife {
   /** 고양이가 직전에 있던 자리와 움직이는 빠르기 */
   private lastX = Number.NaN;
   private lastY = Number.NaN;
+  /** 고양이가 가만히 앉아 있은 시간(초). 이만큼 지나면 궁금해진 녀석들이 슬금슬금 다가온다 */
+  private still = 0;
+  /** 용의 보물 더미에는 고양이만 오른다 */
+  onTreasure: (wx: number, wy: number) => boolean = () => false;
   private vx = 0;
   private vy = 0;
 
@@ -156,6 +162,7 @@ export class FieldLife {
       // 멀리 옮겨 온 것은 걸음이 아니다
       if (moved < 3 + 40 * dt) { this.vx += ((cat.wx - this.lastX) / dt - this.vx) * k; this.vy += ((cat.wy - this.lastY) / dt - this.vy) * k; }
       else this.vx = this.vy = 0;
+      this.still = cat.ready > 0 || this.vx * this.vx + this.vy * this.vy > 1 ? 0 : this.still + dt;
       this.lastX = cat.wx; this.lastY = cat.wy;
       if (!(Math.hypot(cat.wx - this.seenX, cat.wy - this.seenY) < RESCAN) || this.seenAt !== this.population.revision) this.scan(cat.wx, cat.wy);
     } else if (this.critters.size && this.seenAt !== this.population.revision) this.rebase();
@@ -250,12 +257,13 @@ export class FieldLife {
     const { vx, vy } = this, v2 = vx * vx + vy * vy;
     if (cat && v2 > 4) { const u = Math.max(0, Math.min(LEAD, (dx * vx + dy * vy) / v2)); dx -= vx * u; dy -= vy * u; }
     const d = cat ? Math.hypot(dx, dy) : Infinity;
-    const fear = nature.fear * (.88 + .24 * c.seed), aimed = !!cat && cat.ready > 0 && d < 75 && Math.cos(toCat + Math.PI - cat.aim) > .93;
+    const courage = cat && c.seed > .3 && d < CURIOUS ? Math.max(0, Math.min(1, (this.still - BOLD - 1.6 * c.seed) / 1.5)) : 0;
+    const fear = nature.fear * (.88 + .24 * c.seed) * (1 - .8 * courage), aimed = !!cat && cat.ready > 0 && d < 75 && Math.cos(toCat + Math.PI - cat.aim) > .93;
     if (c.mood === 'calm') {
       // 자는 녀석은 코앞에 와야 깬다
       const asleep = c.pose === 'sleep';
       if (d < fear * (asleep ? .6 : 1)) this.enter(c, 'startle', -.3 * c.seed);
-      else if (!asleep && (d < fear + 6 || aimed)) this.enter(c, 'watch');
+      else if (!asleep && (d < fear + 6 || aimed || courage > 0)) this.enter(c, 'watch');
     } else if (c.mood === 'watch' && d < fear) this.enter(c, c.alertTime ? 'flee' : 'startle', c.alertTime ? 0 : -.2 * c.seed);
 
     if (c.mood === 'startle') {
@@ -273,6 +281,7 @@ export class FieldLife {
       this.face(c, toCat, 7, dt);
       // 겨눈 쪽에서는 무서워 떤다
       if (aimed) { c.hop = .1 * cat!.ready * Math.abs(Math.sin(c.phase * 38)); c.yaw += .12 * cat!.ready * Math.sin(c.phase * 47); c.t = Math.min(c.t, 1); return; }
+      if (courage > 0) { this.peek(c, dt, dx, dy, d, toCat, courage); return; }
       // 고양이가 멀어지면 돌아간다. 돌아갈 자리 곁에 아직 있으면 계속 지켜본다
       this.errand(c, this.clock);
       const near = cat ? Math.hypot(this.toX - cat.wx, this.toY - cat.wy) : Infinity;
@@ -292,6 +301,21 @@ export class FieldLife {
     if (todo.pose === 'chat') c.hop = .1 * Math.max(0, Math.sin(this.clock * 5 + c.order * 2.1));
     else if (todo.pose === 'taunt') c.hop = .28 * Math.abs(Math.sin(c.phase * 6));
     if (todo.face !== undefined) this.face(c, todo.face, 5, dt);
+  }
+
+  /** 몇 걸음 다가오다 멈칫하고 다시 다가와, 코앞에 둘러서서 갸웃거린다. 고양이가 움직이면 그대로 놀라 달아난다. */
+  private peek(c: Critter, dt: number, dx: number, dy: number, d: number, toCat: number, courage: number): void {
+    const left = d - 9.5 - 13 * hash(c.id, 71), step = Math.sin(c.phase * 2.1 + c.seed * 40), { at } = c;
+    if (left > .4 && step > -.35) {
+      const go = Math.min(left, (left > 14 ? 7 : 3.4) * (.7 + .5 * c.seed) * courage * dt), wx = at.wx - dx / d * go, wy = at.wy - dy / d * go;
+      if (Math.hypot(wx - c.bx, wy - c.by) < STRAY && !this.onTreasure(wx, wy)) {
+        at.wx = wx; at.wy = wy;
+        c.speed = go / dt; c.pose = 'walk'; c.hop = .05 * Math.abs(Math.sin(c.phase * 9));
+      }
+    } else if (left <= .4 && hash(c.id, Math.floor(this.clock / 1.4 + c.seed * 9)) > .72) c.hop = .3 * Math.abs(Math.sin(c.phase * 6));
+    this.face(c, toCat, 7, dt);
+    // 고양이가 다시 움직이면 처음 본 것처럼 화들짝 놀란다
+    c.alertTime = 0;
   }
 
   private flee(c: Critter, dt: number, dx: number, dy: number, d: number, toCat: number, fear: number): void {

@@ -12,8 +12,10 @@ const LEAST = 600;
 const HOP = [62, 125] as const;
 /** 달리며 밟는 반폭과, 마지막에 덮치는 반지름(m) */
 export const CAT_WIDTH = 18, CAT_POUNCE = 38, CAT_HOP_POUNCE = 17;
-/** 볼거리마다 멈춰 서는 거리(m). 그 모형이 차지한 땅 바로 밖이다. */
-const KEEP = { tree: 300, dwarf: 350, dragon: 540, bones: 450, castle: 320, lair: 270 } as const;
+/** 볼거리마다 멈춰 서는 거리(m). 그 모형이 차지한 땅 바로 밖이다. 걷거나 폴짝 뛰면 용의 보물 더미를 밟고 코앞까지 오른다 */
+const KEEP = { tree: 300, dwarf: 350, dragon: 128, bones: 450, castle: 320, lair: 270 } as const, DRAGON_DASH = 340;
+/** 용의 보물 더미가 끝나는 거리(m) */
+export const TREASURE = 215;
 
 export interface CatDash { /** 떠나는 자리(발사선 기준, m) */ d: number; x: number; /** 닿을 거리(m) */ reach: number; /** 폴짝 한 번 */ hop?: true }
 
@@ -35,11 +37,12 @@ export function dashShare(u: number, hop: boolean): number {
 }
 
 /** 고양이가 들어가지 못하는 자리(sim 좌표)인가: 볼거리와 두 성의 땅, 바다. 다 끝난 볼거리도 모형은 남아 있으므로 똑같이 막는다. */
-export function catBarred(wx: number, wy: number, data: GameData): boolean {
+/** dash: 멀리 달릴 때. 더미 앞에서 멈춘다 */
+export function catBarred(wx: number, wy: number, data: GameData, dash = false): boolean {
   return offshore(wx, wy) > -3
     || Math.hypot(wx, wy - data.zones.demonLordAt) < KEEP.lair
     || Math.hypot(wx, wy + data.zones.humanCastleAt) < KEEP.castle
-    || data.wonders.some(w => Math.hypot(wx - w.x, wy - w.y) < KEEP[w.id]);
+    || data.wonders.some(w => Math.hypot(wx - w.x, wy - w.y) < (dash && w.id === 'dragon' ? DRAGON_DASH : KEEP[w.id]));
 }
 
 /** 달리는 고양이. RunSim이 규칙 간격마다 나아가게 한다. */
@@ -53,11 +56,14 @@ export class CatRunner {
   /** 달리는 데 걸리는 시간(초) */
   readonly seconds: number;
   readonly hop: boolean;
+  /** 더미 밖에서 멀리 달려간다 */
+  private readonly outside: boolean;
 
   constructor(readonly dash: CatDash, private readonly launch: { ox: number; oy: number; bearing: number }, private readonly data: GameData) {
     this.d = this.was = dash.d;
     this.x = dash.x;
     this.hop = !!dash.hop;
+    this.outside = !this.hop && !catBarred(launch.ox, launch.oy, data, true);
     this.seconds = dashSeconds(Math.max(1, dash.reach - dash.d), this.hop);
   }
 
@@ -75,7 +81,7 @@ export class CatRunner {
     const lane = this.x * Math.exp(-(steer ? 0 : 1) * Math.min(go, 90) / 90);
     const x = Math.min(limit, Math.max(-limit, lane + steer * go));
     const w = toWorld(to, x, this.launch.ox, this.launch.oy, this.launch.bearing);
-    if (catBarred(w.wx, w.wy, this.data)) { this.done = true; return; }
+    if (catBarred(w.wx, w.wy, this.data, this.outside)) { this.done = true; return; }
     this.was = this.d;
     this.d = to;
     this.x = x;

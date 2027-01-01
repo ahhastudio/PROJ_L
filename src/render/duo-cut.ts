@@ -3,6 +3,9 @@ import { DUO_THRUST } from '../spectacle';
 import { CHARGE_INK } from './charge-ink';
 import { CUT_NIGHT } from './cut-night';
 
+/** 3인의 동료: 휘두르는 무기까지 담으려고 칸을 넓힌 배율 */
+export const SIDE_GROW = 1.85;
+
 // 두 실제 배우의 렌더 결과를 한 장에 합성한다. 뒤 용사의 투명도는 몸 전체에 한 번만 적용한다.
 // 길이 단위는 화면의 짧은 변, 좌표 원점은 화면 가운데. 시간은 건너뛰기까지 반영한 컷인 진행률.
 export const CUT_ART = /* glsl */ `
@@ -21,7 +24,7 @@ uniform float uHugSpan;
 
 ${CHARGE_INK}
 /** 무기까지 담느라 둘레를 넓힌 칸의 배율 */
-float growOf(int i) { return i == uLead || (uCutN == 3. && i == 2) ? uLeadGrow : 1.; }
+float growOf(int i) { return i == uLead || (uCutN == 3. && i == 2) ? uLeadGrow : uCutN == 3. ? ${SIDE_GROW.toFixed(2)} : 1.; }
 /** 주인공 칸의 크기: 얼굴이 화면을 채운 데서 본래 크기 size로 물러난다. */
 vec2 leadBox(float size, int i) {
   if (i != uLead) return vec2(size)*growOf(i);

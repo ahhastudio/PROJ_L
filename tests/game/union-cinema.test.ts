@@ -242,7 +242,7 @@ describe('발동에서 비행까지 한 장면으로 이어진다', () => {
     expect(breaking(3, BREAK_OPEN - .01)).toBe(false);
     expect(breaking(3, BREAK_OPEN)).toBe(true);
     const left = (1 - cutActTime(3, BREAK_OPEN)) * cutInSeconds(3, T);
-    expect(left).toBeGreaterThan(.2);
+    expect(left).toBeGreaterThan(.16);
     expect(left).toBeLessThanOrEqual(RELEASE_LEAD + .02);
     for (const count of [2, 4]) expect(breaking(count, 1)).toBe(false);
   });

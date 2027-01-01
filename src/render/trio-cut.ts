@@ -1,8 +1,56 @@
 import { TRIO_STRIKES } from '../spectacle';
 
-// 대열을 따라 시선이 정면으로 돈다. 주인공은 뒤에서 무기를 쥔 채 기다리고, 두 동료가 번갈아 기를 쏘아 보내고 비켜나면
-// 그 두 잔광이 주인공의 무기로 휘어든다. 마지막 번쩍임이 찢어지면 그 자세 그대로 벤다(발사 장면).
+// 대열을 따라 시선이 정면으로 돈다. 주인공은 뒤에서 무기를 겨눈 채 기다리고, 두 동료가 차례로 기본 공격을 한 방씩 쏘고 비켜난다.
+// 마지막 번쩍임이 찢어지면 그 자세 그대로 벤다(발사 장면).
 export const TRIO_SHADER = /* glsl */ `
+/** 먹선을 두른 색면: d는 가장자리까지의 거리(안쪽이 음수) */
+vec3 shotLay(vec3 c, float d, float line, vec3 rim, vec3 body, vec3 core, float mid, float px) {
+  c = mix(c,nib,1.-smoothstep(line-px,line+px,d));
+  c = mix(c,rim,1.-smoothstep(-px,px,d));
+  c = mix(c,body,1.-smoothstep(-px,px,d+mid*.4));
+  return mix(c,core,1.-smoothstep(-px,px,d+mid));
+}
+/** 동료가 쏜 기본 공격 한 방. at: 무기 끝, to: 렌즈를 스치는 자리, k: 날아온 몫, cls: 0 검기 1 화살 2 화염탄 3 빛 */
+vec3 trioShot(vec3 c, vec2 p, vec2 at, vec2 to, float k, float cls, vec3 dye, float px) {
+  if (k <= 0. || k >= 1.) return c;
+  float go = k*k*(1.6-.6*k), big = mix(.05,.62,go);
+  vec2 pos = mix(at,to,go), way = normalize(to-at+vec2(.00001)), q = p-pos;
+  float along = dot(q,way), across = dot(q,vec2(-way.y,way.x)), t = cutSeconds();
+  vec3 pale = mix(dye,paperWhite,.55), deepDye = dye*.62;
+  // 지나온 길: 무기 끝에서 렌즈로 갈수록 굵어지는 꼬리
+  float run = max(.001,length(pos-at)), s = clamp(1.+along/run,0.,1.);
+  float wave = cutNoise(vec2(along*9.-t*30.,across*7.+cls*5.))-.5;
+  float tail = abs(across)-big*(cls == 1. ? .1 : cls == 0. ? .3 : .46)*s*(1.+.7*wave);
+  tail = max(tail,max(along,-along-run));
+  c = shotLay(c,tail,.012,deepDye,dye,pale,big*.2*s,px);
+  if (cls < .5) {
+    // 검기: 진행 방향으로 볼록한 초승달
+    vec2 m = vec2(along,across)/big;
+    float d = max(length(m*vec2(1.,.62)+vec2(.55,0.))-1.,.86-length(m*vec2(1.,.66)+vec2(.95,0.)))*big;
+    c = shotLay(c,d,.022,dye,pale,paperWhite,.12*big,px);
+  } else if (cls < 1.5) {
+    // 화살: 미늘 촉과 대, 뒤쪽의 깃
+    float x = along/big, y = abs(across)/big;
+    float shaft = max(y-.075,max(x-.2,-x-2.6));
+    float head = max(y*.88+(x-.75)*.46,-x-.12-y*.55);
+    float vane = max(abs(y-.2)-.17,max(x+1.75-y*1.1,-x-2.5+y*1.1));
+    c = shotLay(c,vane*big,.018,dye,pale,paperWhite,.1*big,px);
+    c = shotLay(c,shaft*big,.018,vec3(.42,.22,.12),vec3(.86,.6,.3),vec3(1.,.87,.6),.05*big,px);
+    c = shotLay(c,head*big,.02,dye,pale,paperWhite,.14*big,px);
+  } else if (cls < 2.5) {
+    // 화염탄: 혀를 날름거리는 불덩이
+    float a = atan(across,along), lick = cutNoise(vec2(a*3.+cls,length(q)*6./big-t*22.))-.5;
+    float d = length(q)-big*(.72+.34*lick*(1.2-cos(a)));
+    c = shotLay(c,d,.024,vec3(.86,.16,.08),vec3(1.,.52,.1),vec3(1.,.95,.62),.34*big,px);
+  } else {
+    // 빛: 고리를 두른 여덟 갈래 별
+    float a = atan(q.y,q.x)+t*3., spike = pow(abs(cos(a*4.)),7.)*.42+pow(abs(cos(a*2.)),16.)*.42;
+    c = shotLay(c,abs(length(q)-big*.92)-.035*big,.014,dye,pale,paperWhite,.03*big,px);
+    c = shotLay(c,length(q)-big*(.42+spike),.022,dye,pale,paperWhite,.16*big,px);
+  }
+  return c;
+}
+
 vec3 trioCut(vec2 uv, float aspect, float t) {
   vec2 p = (uv - .5) * uRes / min(uRes.x,uRes.y);
   float wide = smoothstep(1.,1.78,aspect);
@@ -20,6 +68,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
   float build = pow(clamp((t-beat.y-.08)/(.93-beat.y-.08),0.,1.),1.7);
   float beatTick = floor(cutSeconds()*24.);
   vec2 focus = vec2(0.);
+  vec2 muzzle[2]; muzzle[0] = vec2(0.); muzzle[1] = vec2(0.);
   float grain = 1./min(uRes.x,uRes.y);
   vec2 eye = vec2(.25*width*(1.-lead),.115+.17*tall);
   vec2 sky = p-eye;
@@ -66,7 +115,7 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
       face = mix(face,vec2(-.42*width,depth),swapSides);
       face.y -= .105*(1.-tall)*sin(3.14159*swapSides);
       // 지팡이는 머리 위로 높이 솟는다. 기가 모이는 끝까지 보이게 한 걸음 물러나 낮춰 잡는다
-      float staff = uCutClasses[2] == 2. ? 1.3 : step(1.5,uCutClasses[2]);
+      float staff = uCutClasses[2] == 2. ? .5 : .35*step(1.5,uCutClasses[2]);
       face = mix(face,vec2(0.,.018+.104*tall-staff*(.2-.13*tall)),lead);
       scale = size*(.55+.19*next+(.16-.2*staff)*lead+.22*drive+.14*finish+(.34-.12*staff)*build);
       face.y -= .06*build;
@@ -95,37 +144,29 @@ vec3 trioCut(vec2 uv, float aspect, float t) {
        *smoothstep(.05,.35,-offset.x*side)*(1.-smoothstep(.1,.42,abs(offset.y)))
        *(1.-smoothstep(.28,1.14,abs(offset.x)));
     vec2 tile = turn2(side*.32*bank)*offset*spin/frame;
-    vec2 palm = i==0 ? uSquadHands[i].zw : uSquadHands[i].xy;
-    float depth = i==0 ? uPalmDepth[i].y : uPalmDepth[i].x;
-    if (i==2) {
-      palm = .5*(uSquadHands[i].xy+uSquadHands[i].zw);
-      depth = min(uPalmDepth[i].x,uPalmDepth[i].y);
-    }
-    c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? 1.-uHug : 1.)/growOf(i)),float(i),col,1.,palm,depth,col,drive*(1.-pass)*(i==2 ? 1.+.7*build : 1.));
+    vec2 palm = uSquadHands[i].xy;
+    float depth = uPalmDepth[i].x;
+    c = portrait(c,tile+vec2(.5,.5+.05*(i==uLead ? 1.-uHug : 1.)/growOf(i)),float(i),col,1.,palm,depth,col,i==2 ? smoothstep(.8,.86,t) : 0.);
 
-    // 내지른 손에서 기가 터져 나간다.
+    // 무기 끝에서 번쩍 터진다.
     if (i<2) {
       // 손 좌표에 타일 이동·기울기·콘티 회전을 그리기와 반대 순서로 적용한다.
-      vec2 fist = face+scale*turn2(-side*.32*bank)*spin*(palm-vec2(0.,.05));
-      vec4 ki = kiBurst(p-fist,.46,col,clamp((phase+.012)/.13,0.,1.),float(i)*3.,grain);
+      vec2 fist = face+scale*turn2(-side*.32*bank)*spin*(palm*growOf(i)-vec2(0.,.05));
+      muzzle[i] = fist;
+      vec4 ki = kiBurst(p-fist,.34,col,clamp((phase+.012)/.13,0.,1.),float(i)*3.,grain);
       c = c*(1.-ki.a)+ki.rgb;
     } else {
       focus = face+scale*spin*(palm*growOf(i)-vec2(0.,.05));
     }
   }
 
-  // 두 동료가 쏘아 보낸 기가 양쪽에서 주인공의 무기로 흘러든다.
-  vec2 q = p-focus;
+  // 두 동료의 공격이 차례로 렌즈를 스쳐 지나간다. 화살은 겨눈 쪽으로, 나머지는 화면을 가로질러 반대쪽으로 나간다
   for (int i=0;i<2;i++) {
     float side = i==0 ? -1. : 1.;
-    float phase = t-beat[i];
-    float trail = smoothstep(.02,.105,phase)*(1.-finish);
-    float x = side*q.x;
-    float tip = (.31+.22*wide)*(1.-lead);
-    // 화면 밖에서 완만하게 내려와 무기에 닿는다. 가까운 바깥쪽이 굵다
-    vec4 ki = kiStream(x-max(.015,tip),q.y-.05*x-.1*x*x,(.022+.05*max(0.,x))*(1.+.35*build+(.5+.5*build)*smoothstep(.55,1.,sin(x*11.+cutSeconds()*24.+float(i)*1.6))),uCutCol[i],trail,cutSeconds(),float(i)*7.,grain);
-    c = c*(1.-ki.a)+ki.rgb;
+    float way = uCutClasses[i] == 1. ? sign(uSquadHands[i].x) : -side;
+    c = trioShot(c,p,muzzle[i],vec2(way*(.42+.3*wide),-.2),(t-beat[i])/.13,uCutClasses[i],uCutCol[i],grain);
   }
+  vec2 q = p-focus;
   return inkBreak(c,q,finish,uCutCol[2]);
 }
 `;

@@ -25,14 +25,19 @@ interface Style {
   spin: number; drag: number; fall: number; life: number;
 }
 export const FLING: Record<FlingKind, Style> = {
-  slice: { freeze: .06, up: [7, 9.5], out: [2.4, 5.5], push: [3.2, 5], spin: 1.15, drag: 1.5, fall: 1, life: .95 },
-  shock: { freeze: .11, up: [5.6, 7.5], out: [1.6, 3.6], push: [5, 10], spin: 1.5, drag: 1.05, fall: .9, life: .95 },
+  slice: { freeze: .06, up: [7, 9.5], out: [.7, 1.5], push: [5.5, 9], spin: 1.15, drag: 1.5, fall: 1, life: .95 },
+  shock: { freeze: .11, up: [5.6, 7.5], out: [.6, 1.3], push: [6, 11], spin: 1.5, drag: 1.05, fall: .9, life: .95 },
   char: { freeze: .04, up: [8.5, 14], out: [3, 7], push: [1.5, 3], spin: 1.7, drag: 1.7, fall: 1, life: 1.1 },
   paw: { freeze: .16, up: [9, 13], out: [5, 11], push: [4, 9], spin: .9, drag: .9, fall: .55, life: 1.15 },
   swept: { freeze: .03, up: [9, 14], out: [6, 12], push: [6, 12], spin: 2.1, drag: 1.1, fall: .85, life: 1 },
 };
 
+/** 유물이 물들인 몸: 천둥 노랑, 심연 보라, 서리 얼음. 차례가 fling-bodies.ts의 색 차례다. */
+export type RelicDye = 'volt' | 'abyss' | 'frost';
+export const RELIC_DYES: readonly RelicDye[] = ['volt', 'abyss', 'frost'];
+
 export interface Fling {
+  dye?: RelicDye;
   kind: FlingKind; type: string;
   /** 몸 가운데의 세계 자리와 높이(m), 속도(m/s) */
   x: number; y: number; h: number; vx: number; vy: number; vh: number;
@@ -86,7 +91,7 @@ export function launchFling(o: FlingInit): Fling[] {
   const mass = heavy ? .62 : 1 / Math.sqrt(Math.max(.8, Math.min(2.6, o.height / 1.5)));
   const side = Math.abs(o.lateral) > .08 ? Math.sign(o.lateral) : r1 < .5 ? -1 : 1;
   const fx = Math.sin(o.bearing), fy = Math.cos(o.bearing), sx = fy, sy = -fx;
-  const out = lerp(...s.out, z) * (.55 + .9 * r2) * mass * lift, push = lerp(...s.push, z) * (.7 + .6 * r3) * mass;
+  const out = lerp(...s.out, z) * (.55 + .9 * r2) * mass * (o.kind === 'slice' || o.kind === 'shock' ? 1 : lift), push = lerp(...s.push, z) * (.7 + .6 * r3) * mass;
   let vx = fx * push + sx * side * out, vy = fy * push + sy * side * out;
   if (o.away !== undefined) { const v = Math.hypot(out, push); vx = Math.sin(o.away) * v; vy = Math.cos(o.away) * v; }
   const vh = lerp(...s.up, z) * (.8 + .4 * r1) * (heavy ? .95 : .55 + .45 * mass) * lift + (heavy ? 2 : 0);
@@ -112,7 +117,7 @@ export function launchFling(o: FlingInit): Fling[] {
   // 두 조각은 자른 면에 수직으로 미끄러지며 벌어진다
   const gap = 1.6 + 2.6 * z;
   return [1, -1].map(half => ({
-    ...body, half, vh: body.vh + half * gap * .8, vx: body.vx + sx * half * Math.sign(body.cut) * gap * -.8, vy: body.vy + sy * half * Math.sign(body.cut) * gap * -.8,
+    ...body, half, vh: body.vh + half * gap * .8, vx: body.vx + sx * half * Math.sign(body.cut) * gap * -.3, vy: body.vy + sy * half * Math.sign(body.cut) * gap * -.3,
     spin: body.spin * (half > 0 ? .75 : -.4),
     // 갈라진 두 쪽은 카메라의 양옆으로 갈라져 지나간다
     pass: body.pass && { ...body.pass, side: Math.abs(body.pass.side) * half, rise: body.pass.rise + .5 * half },
@@ -180,7 +185,7 @@ function toss(out: Flinch, a: number, t: number, seed: number, zeal: number, dx:
   if (k < 1) {
     out.hop = 4 * height * k * (1 - k);
     // 센 바람은 한 바퀴 굴린다
-    out.tilt = a > .62 && zeal > .3 && seed > .35 ? Math.PI * 2 * k * k * (3 - 2 * k) : 1.05 * size * Math.sin(Math.PI * k);
+    out.tilt = a > .62 && zeal > .3 && seed > .35 ? Math.PI * 2 * k * k * (3 - 2 * k) : .7 * size * Math.sin(Math.PI * k);
     out.push = 1.5 * size * Math.min(1, k * 1.4); out.squash = -.16 * size * Math.sin(Math.PI * k);
   } else {
     const rest = (t - air) / (GUST_SECONDS - air), wob = Math.exp(-rest * 5);
@@ -216,7 +221,7 @@ export function flinchAt(wx: number, wy: number, seed: number, winds: readonly W
       if (fear * .3 <= out.push) continue;
       out.on = true; out.dx = s; out.dy = c;
       out.push = .3 * fear; out.tilt = .3 * fear; out.squash = .16 * fear; out.hop = .16 * fear * Math.abs(Math.sin((along - w.d) * .9 + seed * 6));
-    } else if (t < GUST_SECONDS) toss(out, a, t, seed, w.zeal, c * side, -s * side);
+    } else if (t < GUST_SECONDS) toss(out, a, t, seed, w.zeal, s * .94 + c * side * .34, c * .94 - s * side * .34);      // 기술이 가던 쪽으로 밀리고, 옆으로는 조금만 벌어진다
   }
   for (const b of blasts) {
     const dx = wx - b.x, dy = wy - b.y, dist = Math.hypot(dx, dy), reach = b.radius * 1.3 + 5 + 5 * b.zeal;

@@ -1,0 +1,21 @@
+/* 유물의 옛 사진 */
+.photo { position:relative; aspect-ratio:944/1424; }
+.photo img { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }
+.photo .photo-shade { clip-path:inset(3.5% 5.3% 7.6%); filter:blur(.045em) grayscale(.7) sepia(.25) brightness(.36); transition:opacity 1.7s ease-in-out; }
+.photo.lit .photo-shade { opacity:0; }
+.photo-pop { position:absolute; left:76%; top:47%; z-index:6; height:40vh; aspect-ratio:944/1424; translate:-50% -50%; pointer-events:none; font-size:40vh; animation:photo-fall .38s cubic-bezier(.2,.8,.4,1) both, photo-land .6s .38s ease-out both, photo-away .4s 3.8s ease-in both; }
+.photo-pop .photo { height:100%; filter:drop-shadow(0 .012em 0 #1d142040); }
+.photo-pop b { position:absolute; left:50%; top:calc(100% + .03em); translate:-50%; white-space:nowrap; font-size:clamp(14px,3.2vh,34px); font-weight:900; color:#fff; -webkit-text-stroke:.3em var(--ink); paint-order:stroke fill; animation:photo-name .25s 1.1s both; }
+@keyframes photo-fall { from { transform:translate(12vw,-100vh) rotate(28deg); } to { transform:rotate(-2.6deg); } }
+@keyframes photo-land { 0% { rotate:0deg; } 25% { rotate:-2.4deg; } 55% { rotate:1.2deg; } 100% { rotate:0deg; } }
+@keyframes photo-away { to { transform:translateY(-100vh) rotate(-2.6deg); } }
+@keyframes photo-name { from { opacity:0; } }
+/* 선반의 유물 뒤에 삐죽 나온 작은 사진 */
+.thing-photo.photo { position:absolute; z-index:-1; right:-5%; top:-11%; width:42%; rotate:11deg; font-size:40px; filter:drop-shadow(0 2px 0 #1d142045); }
+.thing-photo.photo .photo-shade { filter:brightness(.16); transition:none; }
+/* 오른쪽 칸: 종이테이프로 붙인 사진 */
+.shelf-photo { position:relative; margin:12px auto 12px; width:min(240px,64%); rotate:-2.4deg; font-size:240px; filter:drop-shadow(0 5px 0 #1d142030); }
+.shelf-photo:not(.lit) { width:min(196px,52%); }
+.shelf-photo::after { content:''; position:absolute; left:50%; top:-10px; width:76px; height:23px; margin-left:-46px; rotate:5deg; background:#f3d98ad0; }
+.shelf-shade { width:62%; margin:6px auto; }
+.shelf-shade .shelf-icon { filter:brightness(0) invert(.36) sepia(.4) hue-rotate(180deg); opacity:.3; }

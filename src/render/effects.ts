@@ -8,7 +8,7 @@ import { GroundRift } from './ground-rift';
 import { spiritDye } from './spirit-rays';
 import { StrikeInk } from './strike-ink';
 import { BounceStreaks } from './bounce-streaks';
-import { RelicFx } from './relic-fx';
+import { RelicFx, SWEEP_ARC } from './relic-fx';
 import { viewScale } from '../chase';
 import * as THREE from 'three';
 import { GAME_DATA } from '../sim/data';
@@ -18,6 +18,7 @@ import { CLASS_ORDER, type ClassesData, type ClassId, type SpiritLevels, type Mo
 import { KillChain, MAX_TIER, destructionFx, launchBlend, newDestructionFx } from '../spectacle';
 import type { CameraRig } from './camera';
 import { Debris, type Fragment } from './debris';
+import { UnionTrail, type TrailBit } from './union-trail';
 import { actorColor } from './assets';
 import { NumberPops } from './effect-numbers';
 import type { BeastPack } from './beasts';
@@ -32,8 +33,8 @@ import { SEED, shotGrowth, zealOf, type ShotGrowth } from '../shot-growth';
 import { MAKERS, setGrowth, animateRush, driveRays, setRushTrail, SQUAD_BEAM_WIDTH, SQUAD_ORBIT, SQUAD_REACH, UNION_SPIRAL_RADIUS, setArrowGlow, setArrowWidth, setUnionArms, setUnionBody, setWaveScale, openWave, mightOf, bindEnergy, flightEnergy, flightLift, unionColors, trailGeometry, type ProjVisual } from './skill-visuals';
 import { simToWorld, type Stage } from './scene';
 import { glowTexture } from './toon';
-import type { FlingKind } from '../fling';
-import { FLING_COLORS, dyeShock } from './fling-bodies';
+import type { FlingKind, RelicDye } from '../fling';
+import { DYE_COLORS, FLING_COLORS, dyeShock } from './fling-bodies';
 import { fxTime, lensClear, makeBlast, makeBlastCrown, makeWake, shapeTexture, type FxShape } from './toon-fx';
 import { groundLight } from './ground-light';
 import type { BrokenProp } from './props';
@@ -88,6 +89,10 @@ const SKILL_COLOR: Record<ClassId | ShotClass, number> = { sword: 0x7ad8ff, arch
 interface Particle {
   sprite: THREE.Sprite; mat: THREE.SpriteMaterial; life: number; max: number;
   vx: number; vy: number; vz: number; grav: number; s0: number; s1: number; op: number;
+  /** 기술과 함께 나아간다 */
+  rides: boolean;
+  /** 속이 꽉 차서 렌즈 앞에서는 줄여야 하는 불티 */
+  solid: boolean;
 }
 /** 잠깐 커지며 사라지는 덩어리(번쩍임) 또는 땅 위 고리(충격파). */
 interface Pop { cluster?: boolean; mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; life: number; max: number; s0: number; s1: number; op: number; }
@@ -193,6 +198,8 @@ export class Effects {
   private breachT = 0;
   private readonly breach: THREE.Mesh;
   private time = 0;
+  /** 몸의 동작 시각(초): 카메라가 폭탄과 등불의 박자를 함께 탄다 */
+  get seconds(): number { return this.time; }
   private readonly m4 = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly sv = new THREE.Vector3();
@@ -237,6 +244,7 @@ export class Effects {
     this.monsters = monsters ?? null;
     this.numbers = new NumberPops(stage);
     this.debris = new Debris(stage.origin);
+    this.debris.lens = (at, size) => this.lensSize(at, size);
     this.debris.onLand = (x,z,size,shape) => {
       if (!this.scatterBudget || this.tier < 1) return;
       this.scatterBudget--;
@@ -257,7 +265,32 @@ export class Effects {
   }
 
   /** 로딩하는 동안 유물 효과까지 만들어 둔다. */
-  prepare(): void { this.relicFx ??= new RelicFx(this.stage).prepare(); }
+  prepare(): void { this.relics.prepare(); }
+  /** 유물 효과가 스친 자리와, 지금 얼어 있는 몬스터들 */
+  onStain?: RelicFx['onStain'];
+  iced?: RelicFx['iced'];
+  private get relics(): RelicFx {
+    if (!this.relicFx) {
+      this.relicFx = new RelicFx(this.stage);
+      this.relicFx.onStain = (wx, wy, r, dye) => this.onStain?.(wx, wy, r, dye);
+      this.relicFx.iced = () => this.iced?.() ?? [];
+    }
+    return this.relicFx;
+  }
+
+  /**
+   * 렌즈 앞의 알갱이와 파편을 그릴 크기(m). at은 stage.origin 안의 자리.
+   * 가장자리로 스치는 것은 그대로 두고, 가운데를 가리거나 렌즈를 삼키는 것만 줄인다.
+   */
+  private lensSize(at: THREE.Vector3, size: number): number {
+    const cam = this.stage.camera, o = this.stage.origin.position, e = cam?.matrixWorld?.elements;
+    if (!e) return size;
+    const x = at.x + o.x - cam.position.x, y = at.y + o.y - cam.position.y, z = at.z + o.z - cam.position.z, far = Math.hypot(x, y, z);
+    if (far > 3.2 * size) return size;
+    const step = THREE.MathUtils.smoothstep, depth = -(x * e[8] + y * e[9] + z * e[10]);
+    const off = (Math.hypot(x * e[0] + y * e[1] + z * e[2], x * e[4] + y * e[5] + z * e[6]) - .4 * size) / Math.max(.1, depth) / Math.tan(cam.fov * Math.PI / 360);
+    return size * Math.max(step(far, 1.8 * size, 3.2 * size), step(off, .35, .75)) * step(far, .5 * size, .8 * size);
+  }
 
   /** 풀과 텍스처를 만든다. 셰이더는 리허설 때 실제 잉크 그림판에 맞춰 컴파일한다. */
   private warmUp(): void {
@@ -409,8 +442,8 @@ export class Effects {
           const span = Math.hypot(wx - e.wx, wy - e.wy);
           const size = Math.min(18, 3 + span * .07);
           if (e.cls === 'archer') {
-            (this.relicFx ??= new RelicFx(this.stage)).emit({
-              type: 'relic', kind: 'arc', wx: e.wx, wy: e.wy, tx: wx, ty: wy, radius: 1,
+            this.relics.emit({
+              type: 'relic', kind: 'arc', wx: e.wx, wy: e.wy, tx: wx, ty: wy, radius: SWEEP_ARC,
             });
           } else if (e.cls === 'mage') {
             this.spawn(wx, wy, 1, 0xff7021, { vx: 0, vy: size * 1.8, vz: 0, grav: 0,
@@ -421,7 +454,7 @@ export class Effects {
         return;
       }
       case 'relic':
-        (this.relicFx ??= new RelicFx(this.stage)).emit(e);
+        this.relics.emit(e);
         return;
       case 'hit': {
         const showNumber = !this.quiet && this.numberBudget > 0;
@@ -896,6 +929,12 @@ export class Effects {
     this.world?.breakProps(w.wx, w.wy, w.wx, w.wy, blast.radius, onBreak, h, h);
   }
 
+  /** 고양이가 a에서 b로 뛰어가며 좌우 half 안의 나무와 집을 부순다. 부순 수를 돌려준다 */
+  trample(a: { wx: number; wy: number }, b: { wx: number; wy: number }, bearing: number, half: number): number {
+    this.lastBearing = bearing;
+    return this.world?.breakProps(a.wx, a.wy, b.wx, b.wy, half, this.onPropBreak) ?? 0;
+  }
+
   private breakSegment(p: Projectile, lastD: number, lastX: number, onBreak = this.onPropBreak, stats?: PartyStats): void {
     if (!this.world) return;
     const a = toWorld(lastD, lastX, p.ox, p.oy, p.bearing);
@@ -1170,12 +1209,37 @@ export class Effects {
     }
   }
 
+  private readonly trails = new WeakMap<object, UnionTrail>();
+  private trailFrom?: { x: number; y: number };
+  /** 합동기가 이번 프레임에 나아간 거리(화면 좌표). 함께 나는 알갱이를 그만큼 실어 나른다 */
+  private carryX = 0;
+  private carryZ = 0;
+  private readonly trailSink = {
+    bit: (b: TrailBit) => this.spawn(b.wx, b.wy, b.h, b.color, { ...b, additive: false, rides: true }),
+    leaf: (wx: number, wy: number, h: number, vx: number, vy: number, vz: number, size: number, color: number, life: number) =>
+      this.debris.emit({ x: wx, y: h, z: -wy, vx, vy, vz, size, color, life, shape: 'glide' }),
+  };
+
   /** 합동기가 나선으로 터져 나가는 순간의 충격과, 나는 동안의 맥박(땅이 갈라지며 양옆으로 흙이 솟는다). */
   private unionRush(v: ProjVisual, dt: number): void {
     if (dt <= 0 || !v.group.visible) return;
     const ph = beastPhase(v.age ?? Infinity, !v.body);
     if (ph.twist < (v.body ? .78 : 1)) return;
     const wx = v.wx!, wy = v.wy!, size = v.group.scale.x;
+    if (v.body) {
+      let trail = this.trails.get(v.body);
+      if (!trail) {
+        this.trails.set(v.body, trail = new UnionTrail(v.body.id, this.trailSink));
+        if (trail.bolts) v.body.group.add(trail.bolts);
+      }
+      if (!v.burst) { trail.burst(); this.trailFrom = undefined; }
+      const last = this.trailFrom, sin = Math.sin(v.bearing!), cos = Math.cos(v.bearing!);
+      const moved = last ? Math.max(0, (wx - last.x) * sin + (wy - last.y) * cos) : 0;
+      this.trailFrom = { x: wx, y: wy };
+      trail.update(dt, this.time, wx, wy, v.group.position.y, v.bearing!, moved, size);
+      this.carryX = this.debris.carryX = sin * moved;
+      this.carryZ = this.debris.carryZ = -cos * moved;
+    }
     if (!v.burst) {
       v.burst = true;
       v.beatIn = 0.4;
@@ -1221,7 +1285,9 @@ export class Effects {
     const at = (dd: number, xx: number) => toWorld(dd, xx, p.ox, p.oy, p.bearing);
     if (v.cls === 'union') {
       // 참여자 색 알갱이가 나선 자리에서 뒤로 흩어진다
-      if (beastPhase(v.age ?? Infinity, !v.body).light <= 0) return;      // 아직 신수다
+      const ph = beastPhase(v.age ?? Infinity, !v.body);
+      // 아직 신수거나, 몸이 맺힌 뒤라 조합마다의 효과(union-trail.ts)가 대신한다
+      if (ph.light <= 0 || (v.body && ph.twist >= .78)) return;
       const spin = v.anim[0].rotation.z;
       const colors = unionColors(p.union?.members ?? []);
       const radius = v.body ? UNION_SPIRAL_RADIUS : UNION_SPIRAL_RADIUS * v.anim[0].scale.x * v.group.scale.x;
@@ -1268,6 +1334,36 @@ export class Effects {
   }
 
   // ── 알갱이 ────────────────────────────────────────────────────
+
+  /** 춤추는 마물의 머리 위로 떠오르는 음표 */
+  note(wx: number, wy: number, color: number, pair: boolean): void {
+    const mid = () => Math.random() * 2 - 1;
+    this.spawn(wx + mid(), wy + mid(), 2.3, color, {
+      vx: mid() * 1.6, vy: 1.7 + Math.random(), vz: mid() * 1.6, life: 1.7, s0: .7, s1: 1.5, grav: 0, additive: false, op: 1, shape: pair ? 'note2' : 'note', turn: mid() * .7,
+    });
+  }
+
+  private haze = 0;
+  /** 멀리서 달려오는 떼가 일으키는 먼지구름. 떼의 앞머리에서 더 짙게 인다. x, y: 보는 자리 */
+  stampede(crowd: readonly { monster: { wx: number; wy: number; alive: boolean }; speed: number }[], x: number, y: number, dt: number): void {
+    if (!crowd.length) return;
+    for (this.haze = Math.min(4, this.haze + dt * Math.min(60, crowd.length)); this.haze >= 1; this.haze--) {
+      let best: { wx: number; wy: number } | undefined, near = Infinity, far = 0;
+      for (let i = 0; i < 6; i++) {
+        const v = crowd[Math.floor(Math.random() * crowd.length)], m = v.monster;
+        if (!m.alive || v.speed < 2.5) continue;
+        const d = Math.hypot(m.wx - x, m.wy - y), home = m.wx * m.wx + m.wy * m.wy;
+        if (d < 42 || d > 340 || home >= near) continue;
+        best = m; near = home; far = d;
+        if (this.haze < 2) break;
+      }
+      if (!best) continue;
+      const size = 1.4 + far * .026, mid = () => (Math.random() - .5) * 2;
+      this.spawn(best.wx + mid() * size, best.wy + mid() * size, size * .45, 0xd9c49a, {
+        vx: mid() * .5, vy: .5 + size * .45, vz: mid() * .5, life: 1.7, s0: size, s1: size * 2.4, grav: 0, additive: false, op: .62, shape: 'puff',
+      });
+    }
+  }
 
   /** 달리던 마물이 디딘 자리의 흙먼지 */
   step(wx: number, wy: number, size: number): void {
@@ -1334,17 +1430,17 @@ export class Effects {
   }
 
   /** 날아가는 몸이 작아질 때 같은 자리에서 한 번만 만화풍 연기와 별로 이어 준다. */
-  scatter(wx: number, wy: number, h: number, color: number, kind: FlingKind = 'char', size = 1.3): void {
+  scatter(wx: number, wy: number, h: number, color: number, kind: FlingKind | RelicDye = 'char', size = 1.3): void {
     if (this.scatterBudget <= 0) return;
     this.scatterBudget--;
-    const c = FLING_COLORS[kind], k = Math.sqrt(Math.max(.6, size)), smoky = kind === 'char' || kind === 'swept';
+    const c = kind in DYE_COLORS ? DYE_COLORS[kind as RelicDye] : FLING_COLORS[kind as FlingKind], k = Math.sqrt(Math.max(.6, size)), smoky = kind === 'char' || kind === 'swept';
     // 얼음은 조각으로 떨어지고, 감전은 불똥이 튀고, 그을음은 재와 연기로 흩어진다
     for (let i = 0; i < 7; i++) {
       const a = i * 2.4 + wx, puff = smoky ? i < 4 : i < 1, speed = (puff ? 1.3 : 4.2) * k;
       this.spawn(wx, wy, h, puff ? (smoky ? (i % 2 ? 0x4a4248 : 0x8a8088) : i ? 0xffffff : color) : i % 3 ? c.warm : c.hot, {
         vx: Math.cos(a) * speed, vy: .8 + Math.sin(a) * speed * .7, vz: Math.sin(a) * speed,
         life: puff ? .42 : .5, s0: (puff ? .5 : .4) * k, s1: puff ? 1.25 * k : .03,
-        grav: puff ? 0 : -9, additive: false, shape: puff ? 'puff' : kind === 'slice' ? 'flare' : 'ember', op: puff ? .8 : 1,
+        grav: puff ? 0 : -9, additive: false, shape: puff ? 'puff' : kind === 'slice' || kind === 'frost' ? 'flare' : 'ember', op: puff ? .8 : 1,
       });
     }
   }
@@ -1369,14 +1465,14 @@ export class Effects {
   /** 세계 자리 (wx, wy)의 높이 y에 알갱이 하나. 속도(vx, vy, vz)는 화면 좌표 방향. */
   private spawn(
     wx: number, wy: number, y: number, color: number,
-    o: { vx: number; vy: number; vz: number; life: number; s0: number; s1: number; grav: number; additive: boolean; op?: number; shape?: FxShape },
+    o: { vx: number; vy: number; vz: number; life: number; s0: number; s1: number; grav: number; additive: boolean; op?: number; shape?: FxShape; turn?: number; rides?: boolean },
   ): void {
     let p: Particle;
     if (this.particles.length < MAX_PARTICLES) {
       const mat = new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, depthWrite: false, fog: false });
       const sprite = new THREE.Sprite(mat);
       this.stage.origin.add(sprite);
-      p = { sprite, mat, life: 0, max: 1, vx: 0, vy: 0, vz: 0, grav: 0, s0: 1, s1: 0, op: 1 };
+      p = { sprite, mat, life: 0, max: 1, vx: 0, vy: 0, vz: 0, grav: 0, s0: 1, s1: 0, op: 1, rides: false, solid: false };
       this.particles.push(p);
     } else {
       p = this.particles[this.nextParticle];        // 가장 오래된 것을 다시 쓴다
@@ -1386,10 +1482,11 @@ export class Effects {
     p.sprite.visible = true;
     p.mat.color.setHex(color);
     p.mat.map = o.shape ? shapeTexture(o.shape) : glowTexture();
-    p.mat.rotation = o.shape ? Math.random() * Math.PI * 2 : 0;
+    p.mat.rotation = o.turn ?? (o.shape ? Math.random() * Math.PI * 2 : 0);
     p.mat.blending = o.additive ? THREE.AdditiveBlending : THREE.NormalBlending;
     p.life = o.life; p.max = o.life;
     p.vx = o.vx; p.vy = o.vy; p.vz = o.vz; p.grav = o.grav; p.s0 = o.s0; p.s1 = o.s1; p.op = o.op ?? 1;
+    p.rides = !!o.rides; p.solid = o.shape === 'ember';
   }
 
   /** 한 점에서 사방으로 튀는 빛 알갱이. flash를 주면 가운데에 큰 번쩍임도 하나. */
@@ -1468,6 +1565,10 @@ export class Effects {
   }
 
   private updateParticles(dt: number): void {
+    try { this.moveParticles(dt); } finally { this.carryX = this.carryZ = 0; }
+  }
+
+  private moveParticles(dt: number): void {
     for (const p of this.particles) {
       if (p.life <= 0) continue;
       p.life -= dt;
@@ -1477,7 +1578,17 @@ export class Effects {
       p.sprite.position.x += p.vx * dt;
       p.sprite.position.y += p.vy * dt;
       p.sprite.position.z += p.vz * dt;
-      p.sprite.scale.setScalar(p.s0 + (p.s1 - p.s0) * k);
+      let size = p.s0 + (p.s1 - p.s0) * k;
+      if (p.rides) {
+        p.sprite.position.x += this.carryX;
+        p.sprite.position.z += this.carryZ;
+        size = this.lensSize(p.sprite.position, size);
+      }
+      if (p.solid && this.stage.camera?.position) {
+        const o = this.stage.origin.position, c = this.stage.camera.position, at = p.sprite.position;
+        size *= THREE.MathUtils.smoothstep(Math.hypot(at.x + o.x - c.x, at.y + o.y - c.y, at.z + o.z - c.z), 1.2 * size, 2.6 * size);
+      }
+      p.sprite.scale.setScalar(Math.max(1e-4, size));
       p.mat.opacity = p.op * (1 - k * k);
     }
   }

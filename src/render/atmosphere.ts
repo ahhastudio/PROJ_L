@@ -26,6 +26,10 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     // 근거리에서는 성벽의 틈과 창을 선명하게, 원경에서는 기존 대기색으로 수렴.
     fogFactor *= mix(.52,1.,smoothstep(350.,1500.,vFogDepth));
   #endif
+  #ifdef GIANT_NEAR
+    // 용과 그 둥지: 몸처럼 가까이에서는 안개를 거의 받지 않는다.
+    fogFactor *= mix(GIANT_NEAR,1.,smoothstep(500.,2600.,vFogDepth));
+  #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
 #endif
 `;

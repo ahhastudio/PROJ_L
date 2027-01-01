@@ -35,7 +35,7 @@ describe('빠른 기술이 날아가는 길', () => {
     for (let i = 0; i < 60; i++) { rig.setCat(0, 0, b, 1); rig.update(dt); }
     const held = away(0);
     // 모으면 눈에 띄게 다가선다
-    expect(held).toBeLessThan(stand * .75);
+    expect(held).toBeLessThan(stand * .8);
     let d = 0, v = 0, far = 0;
     for (let i = 0; i < 180; i++) {
       v = Math.min(900, v + 700 * dt); d += v * dt;

@@ -102,11 +102,16 @@ export function hasTeamCut(count: number): boolean {
   return count === 2 || count === 3 || count === 4;
 }
 
+/** 3인 컷인의 길이(초) */
+export const TRIO_SECONDS = 1.62;
+const TRIO_PACE = TRIO_SECONDS / 2.6;
 /** 합동기 컷인의 길이(초): 2인 동작을 기준으로 합류하는 용사마다 시간을 더 준다. */
 export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
   const c = t.cutIn;
   if (heroes < 2) return c.baseSeconds;
-  return Math.min(c.maxSeconds, c.duoSeconds + c.sliverSeconds * (heroes - 2));
+  const seconds = Math.min(c.maxSeconds, c.duoSeconds + c.sliverSeconds * (heroes - 2));
+  // 3인은 기를 모으지 않고 기본 공격을 한 방씩 잇달아 쏜다
+  return heroes === 3 ? seconds * TRIO_PACE : seconds;
 }
 
 /**
@@ -116,7 +121,7 @@ export function cutInSeconds(heroes: number, t: SpectacleTuning): number {
  */
 const ACTS: Record<number, readonly (readonly [number, number])[]> = {
   2: [[0, 0], [.16, .1], [.38, .15], [.72, .36], [.94, .42], [1.22, .58], [1.56, .7], [1.76, .79], [2.25, 1]],
-  3: [[0, 0], [.13, .06], [.24, .1], [.55, .245], [.75, .275], [1.2, .495], [1.4, .525], [1.93, .79], [2.17, .81], [2.6, 1]],
+  3: [[0, 0], [.12, .06], [.21, .1], [.43, .245], [.57, .285], [.85, .495], [.99, .535], [1.3, .79], [1.4, .84], [1.62, 1]],
   4: [[0, 0], [.12, .05], [.45, .16], [.75, .29], [1, .385], [1.12, .44], [1.2, .47], [1.65, .6], [1.88, .7], [2.12, .8], [2.4, .86], [2.75, 1]],
 };
 

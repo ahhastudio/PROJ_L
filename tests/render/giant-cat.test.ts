@@ -6,37 +6,37 @@ const run = (cat: GiantCat, seconds: number, step?: (dt: number) => void): void 
   for (let t = 0; t < seconds; t += 1 / 30) { step?.(1 / 30); cat.update(1 / 30, 0, 0, true); }
 };
 
-it('깨면 대검을 물고 뛰어와 한 번만 내려놓고, 펑 작아진다', () => {
+it('깨면 대검을 뽑아 물고 걸어와 한 번만 내려놓고, 펑 작아진다', () => {
   const cat = new GiantCat(new Group()), heard: string[] = [];
-  const sword = (cat as unknown as { sword: { visible: boolean } }).sword;
+  const sword = (cat as unknown as { sword: { visible: boolean; scale: Vector3 } }).sword;
   let gifts = 0;
   cat.onVoice = v => heard.push(v);
   cat.onGift = () => { gifts++; };
   cat.sleep(); cat.wake();
-  run(cat, 1.5);
-  expect(sword.visible).toBe(false);
-  run(cat, WAKE_SECONDS - 1.5);
+  // 자는 동안에도 뼈 옆에 꽂혀 있다
+  run(cat, .5);
+  expect(sword.visible).toBe(true);
+  expect(sword.scale.x).toBeCloseTo(78);
+  run(cat, WAKE_SECONDS - .5);
+  expect(sword.scale.x).toBeCloseTo(17.2);
   expect(sword.visible).toBe(true);
   expect(heard).toEqual(['meow', 'pounce']);
   cat.bring(0);
   expect(cat.giving).toBe(true);
-  expect(cat.state).toBe('hopping');
-  // 네 번 뛰고, 남은 길은 땅에 붙어 걸어온다
+  expect(cat.state).toBe('walking');
+  // 땅에 붙어 걸어온다
   const at = (cat as unknown as { at: Vector3 }).at;
-  let hops = 0, air = false, stepped = 0, most = 0;
-  for (let i = 0; i < 400 && cat.state !== 'giving'; i++) {
+  let stepped = 0, most = 0;
+  for (let i = 0; i < 600 && cat.state !== 'giving'; i++) {
     const was = Math.hypot(at.x, at.z), walking = cat.state === 'walking';
     // 멈춘 프레임(dt 0)이 끼어도 걸음이 끊기지 않는다
     cat.yard(); cat.update(0, 0, 0, true); cat.update(1 / 30, 0, 0, true);
-    if (at.y > 5 && !air) hops++;
-    air = at.y > 5;
     if (!walking || cat.state !== 'walking') continue;
     expect(cat.giving).toBe(true);
     expect(at.y).toBe(0);
     stepped += was - Math.hypot(at.x, at.z);
     most = Math.max(most, was - Math.hypot(at.x, at.z));
   }
-  expect(hops).toBe(4);
   expect(stepped).toBeGreaterThan(200);
   expect(most).toBeGreaterThan(2.5);
   expect(most).toBeLessThan(5);

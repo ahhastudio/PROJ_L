@@ -16,6 +16,8 @@ const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** 평소에 마물이 오는 길의 수: 최근에 뚫은 것부터 */
 const CALM_ROADS = 3;
+/** 길이 뚫린 뒤 화난 무리가 내달리는 시간(초) */
+const RUSH_SECONDS = 26;
 
 export interface SiegeFrame { /** 큰 습격이 코앞이다: 열린 길 모두에서 멀리 모여든다 */ soon?: boolean; /** 자명종의 고블린이 집에 닿았다 */ pending?: boolean; cleaning: boolean; held: boolean; dragon: boolean; miner: boolean }
 
@@ -34,7 +36,7 @@ export class YardSiege {
   /** 뚫어 놓은 길. 맨 뒤가 마지막에 공격한 길이다. 새 게임에는 없다: 처음 끝까지 모아 쏜 공격이 첫 길을 연다 */
   readonly roads: Road[] = [];
   /** 새 길이 생긴 지 지난 시간(초) */
-  roadAge = 9;
+  roadAge = 99;
   onRail?: (rail: number) => void;
   /** 큰 습격이 끝나기까지 남은 초. 아니면 0 */
   horde = 0;
@@ -42,6 +44,8 @@ export class YardSiege {
   onHorde?: (held: boolean | null) => void;
   onCue?: (cue: 'bite' | 'rail' | 'fall') => void;
   onThorn?: (e: SimEvent & { type: 'kill' }, m: Monster) => void;
+  /** 집이 무너진 뒤 마물을 들판으로 돌려보냈다 */
+  private sentHome = false;
   private bitten = 0;
   private wait = 0;
   private next = 0;
@@ -75,6 +79,7 @@ export class YardSiege {
     // 평소에는 최근에 뚫은 길로만 오고, 큰 습격 때는 열린 길 모두에서 온다
     yard.roads = yard.encircle ? this.roads : this.roads.slice(-CALM_ROADS);
     yard.restless = this.horde > 0;
+    yard.rushing = this.roadAge < RUSH_SECONDS;
     // 큰 습격: 마지막에 뚫은 길만이 아니라 열린 길 모두에서 고르게 몰려온다
     const big = b.visitors.horde;
     let most = t.most[band], rate = 1;
@@ -88,7 +93,8 @@ export class YardSiege {
       if (this.horde > 0) { if ((this.horde -= dt) <= 0) this.endHorde(true); }
       else if (f.pending && this.roads.length) { this.horde = big.seconds; this.wait = Math.max(this.wait, t.grace); this.next = 0; this.onHorde?.(null); }
     }
-    if (f.cleaning) { this.bitten = this.wait = 0; this.house = 1; yard.callOff(); return false; }
+    if (f.cleaning) { this.bitten = this.wait = 0; this.house = 1; yard.callOff(); if (!this.sentHome) yard.disperse(); this.sentHome = true; return false; }
+    this.sentHome = false;
     this.wait += dt;
     if (f.held || f.dragon || (this.wait < t.grace && !yard.royalAttack)) return false;
     // 무엇을 하고 있든 늘 같은 속도로 몰려온다(무리로 오면 그 수만큼 다음까지 쉰다)

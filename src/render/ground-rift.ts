@@ -92,13 +92,17 @@ void main() {
   float out_ = q * r3 * 11. * spread;
   float up = smoothstep(0., .7, k) * (1. + .3 * sin(3.1416 * k)) * (1. - smoothstep(24., 44., back)) * uShut * step(uFrom, s);
   float size = (.85 + 1.15 * r1 + q * (1.3 - .5 * r3)) * up;
+  // 렌즈 앞의 바위판: 가장자리로 스치는 것은 그대로 두고, 가운데(에너지파의 머리)를 가리는 것과 렌즈를 삼키는 것만 줄인다
+  vec3 eye = (modelViewMatrix * vec4(centre(s) + side * (1.5 + .9 * r2 + out_), size * .7, back - out_ * .9, 1.)).xyz;
+  float off = (length(eye.xy) - size) / max(.1, -eye.z) * abs(projectionMatrix[1][1]);
+  size *= max(smoothstep(3.5 * size, 6. * size, length(eye)), smoothstep(.35, .75, off)) * smoothstep(1.3 * size, 2. * size, length(eye));
   mat3 turnM = rz(-side * (.12 + .42 * r2 + .12 * q)) * ry(r3 * 6.28) * rx((r1 - .5) * .5);
   vec3 p = position;
   ${hull ? 'p += normalize(position - vec3(0., .45, 0.)) * .075 / max(.35, size);' : ''}
   p = turnM * (p * vec3(.95, 1.3, .8) * size);
   p += vec3(centre(s) + side * (1.5 + .9 * r2 + out_), -.25 * size, back - out_ * .9);
   vP = p; vUv = uv; vN = turnM * normal; vV = vec3(0.); vTall = position.y;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(up > .01 ? p : vec3(0., -9., 0.), 1.);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(size > .01 ? p : vec3(0., -9., 0.), 1.);
   #include <logdepthbuf_vertex>
 }`;
 const SLAB_FRAGMENT = /* glsl */ `${FRAG_HEAD}

@@ -35,9 +35,11 @@ export interface Options {
   music: number;
   ambience: number;
   uiVolume: number;
+  /** 컷씬(합동기 컷인, 성 공격, 출정, 드래곤, 고용, 신수)을 저절로 넘긴다. 빨랫줄의 단추로 켜고 끈다 */
+  skipScenes: boolean;
 }
 
-export const OPTION_RANGE: Record<Exclude<keyof Options, 'language' | 'houseSkin'>, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1], music: [0, 1], ambience: [0, 1], uiVolume: [0, 1] };
+export const OPTION_RANGE: Record<Exclude<keyof Options, 'language' | 'houseSkin' | 'skipScenes'>, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1], music: [0, 1], ambience: [0, 1], uiVolume: [0, 1] };
 export const SLIDERS = ['music', 'ambience', 'volume', 'uiVolume', 'mouse', 'shake'] as const;
 export const SLIDER_NAMES = {
   volume: 'Sound Effects', music: 'Music', ambience: 'Ambience', uiVolume: 'UI Sounds',
@@ -45,11 +47,12 @@ export const SLIDER_NAMES = {
 } as const;
 
 export function loadOptions(kv: KV): Options {
-  const out: Options = { language: 'en', houseSkin: 'original', mouse: 1, shake: 1, volume: .7, music: .7, ambience: .7, uiVolume: .7 };
+  const out: Options = { language: 'en', houseSkin: 'original', mouse: 1, shake: 1, volume: .7, music: .7, ambience: .7, uiVolume: .7, skipScenes: false };
   try {
     const o = JSON.parse(kv.getItem(KEY) ?? '{}') as Record<string, unknown> | null;
     if (isHouseSkin(o?.houseSkin)) out.houseSkin = o.houseSkin;
     if (isLanguage(o?.language)) out.language = o.language;
+    out.skipScenes = o?.skipScenes === true;
     // 기존 저장의 음소거 및 효과음 음량을 새 채널도 이어받는다.
     for (const k of SLIDERS) {
       const v = o?.[k] ?? (k === 'music' || k === 'ambience' || k === 'uiVolume' ? o?.volume : undefined), [lo, hi] = OPTION_RANGE[k];

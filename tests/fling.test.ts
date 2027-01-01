@@ -81,12 +81,13 @@ describe('맞은 몸이 날아가는 길', () => {
 describe('살아 있는 무리의 들썩임', () => {
   const at = (x: number, y: number, w: Wind[], b: Blast[] = []) => ({ ...flinchAt(x, y, .5, w, b, newFlinch()) });
 
-  it('스친 기술에서 바깥으로 튀어 올랐다가 제자리로 돌아온다', () => {
+  it('스친 기술이 가던 쪽으로, 조금은 바깥으로 튀어 올랐다가 제자리로 돌아온다', () => {
     const hit = at(4, 45, [wind()]);
     expect(hit.on).toBe(true);
     expect(hit.hop).toBeGreaterThan(.3);
-    expect(hit.dx).toBeGreaterThan(.9);
-    expect(at(-4, 45, [wind()]).dx).toBeLessThan(-.9);
+    expect(hit.dy).toBeGreaterThan(.9);
+    expect(hit.dx).toBeGreaterThan(.2);
+    expect(at(-4, 45, [wind()]).dx).toBeLessThan(-.2);
     expect(at(4, 45, [wind({ alive: false, since: 1.45 })]).on).toBe(false);
     expect(at(30, 45, [wind()]).on).toBe(false);
   });

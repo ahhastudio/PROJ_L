@@ -180,6 +180,7 @@ function parse(raw: string, data: GameData): Progress {
     levels,
     bestDistance: num(o.bestDistance, data.balance.roadLength),
     ...(Array.isArray(o.codexRead) ? { codexRead: cleanRelicIds(o.codexRead, data) } : {}),
+    ...(Array.isArray(o.photos) ? { photos: cleanRelicIds(o.photos, data) } : {}),
     ...(Array.isArray(o.codexOrder) ? { codexOrder: cleanRelicIds(o.codexOrder, data) } : {}),
     ...(typeof o.codexSeen === 'number' && o.codexSeen > 0 && Number.isInteger(o.codexSeen) ? { codexSeen: o.codexSeen } : {}),
     ...(typeof o.bestGoldRate === 'number' && o.bestGoldRate > 0 && Number.isFinite(o.bestGoldRate) ? { bestGoldRate: o.bestGoldRate } : {}),

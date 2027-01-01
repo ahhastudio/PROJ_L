@@ -68,7 +68,7 @@ export class TitleTrip {
   skip(): void { this.time = Math.max(this.time, ARRIVE); }
 
   /** 몬스터를 키우는 배율: 높은 데서 빠르게 지나도 무리가 또렷하고, 집에 다가오면 제 크기로 돌아온다. */
-  get big(): number { return lerp(1, TITLE_ARMY_SCALE, smootherstep(this.y, 60, 420)); }
+  get big(): number { return lerp(1, TITLE_ARMY_SCALE, smootherstep(this.y, 20, 300)); }
 
   /** 영웅 뒤로 이어지는 마당 시점까지 끊지 않고 옮겨 간다. aim: 마당 카메라를 바로 놓는 함수 */
   leave(aim: () => void): void {

@@ -69,7 +69,8 @@ export class Siege {
     this.update(0);
   }
 
-  private words(): [string, string] {
+  /** 결과를 알리는 제목과 한 줄 */
+  words(): [string, string] {
     if (this.kind === 'break') return [tr('Human Castle Taken!'), tr('Gold +{0}', formatNumber(this.cast.gold))];
     return [tr('The barrier holds!'), tr('You have {0}% of the power it takes.', Math.min(99, Math.max(1, Math.floor(this.cast.hold!.ratio * 100))))];
   }

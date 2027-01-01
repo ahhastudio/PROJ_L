@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CutIn, HitStop, KillChain, TRIO_FINISH, chargeLayers, cutInSeconds, destructionFx, flightFx, newChargeLayers, newDestructionFx, newFlightFx,
+  CutIn, HitStop, KillChain, TRIO_FINISH, TRIO_SECONDS, chargeLayers, cutInSeconds, destructionFx, flightFx, newChargeLayers, newDestructionFx, newFlightFx,
   spectacleExtraSeconds, spectacleTier, type SpectacleTuning,
 } from '../../src/spectacle';
 import { GAME_DATA } from '../../src/sim/data';
@@ -76,7 +76,7 @@ describe('합동기 컷인의 길이', () => {
   const c = T.cutIn;
   it('2인 컷을 기준으로 인원별 시간을 늘리고 건너뛰기와 시간 상한을 지킨다', () => {
     expect(cutInSeconds(2, T)).toBe(c.duoSeconds);
-    expect(cutInSeconds(3, T)).toBeCloseTo(c.duoSeconds + c.sliverSeconds);
+    expect(cutInSeconds(3, T)).toBeCloseTo((c.duoSeconds + c.sliverSeconds) * TRIO_SECONDS / 2.6);
     expect(cutInSeconds(2, { ...T, cutIn: { ...c, duoSeconds: 5 } })).toBe(c.maxSeconds);
     const cut = new CutIn(c);
     cut.start(cutInSeconds(2, T), 2);
@@ -90,7 +90,7 @@ describe('합동기 컷인의 길이', () => {
   it('2·3·4인 합류 동작을 충분히 보여 주고 시간 상한을 지킨다', () => {
     expect(cutInSeconds(1, T)).toBeCloseTo(c.baseSeconds);
     expect(cutInSeconds(2, T)).toBeCloseTo(2.25);
-    expect(cutInSeconds(3, T)).toBeCloseTo(2.6);
+    expect(cutInSeconds(3, T)).toBeCloseTo(TRIO_SECONDS);      // 기를 모으지 않고 한 방씩 잇달아 쏜다
     expect(cutInSeconds(4, T)).toBeCloseTo(2.75);
     expect(cutInSeconds(12, T)).toBeCloseTo(c.maxSeconds);
     expect(cutInSeconds(4, T) - 3 * c.stagger - c.slideSeconds - c.snapSeconds).toBeGreaterThan(0.3);
@@ -282,10 +282,10 @@ describe('destructionFx (파괴 연출의 단계별 크기)', () => {
 });
 
 describe('spectacleExtraSeconds (연출이 한 판에 더할 수 있는 실제 시간)', () => {
-  it('합동기 발동 + 가장 긴 컷인(3인은 슬로모션 마무리 포함) + 멈춤 예산 + 마지막 폭발의 여운, 9.2초 이하', () => {
+  it('합동기 발동 + 가장 긴 컷인 + 멈춤 예산 + 마지막 폭발의 여운, 9.2초 이하', () => {
     const trio = cutInSeconds(3, T) + Math.max(...Object.values(TRIO_FINISH).map((f) => f.launch));
-    expect(trio).toBeGreaterThan(T.cutIn.maxSeconds);
-    expect(spectacleExtraSeconds(T)).toBeCloseTo(T.union.igniteSeconds + trio + T.hitStop.runBudget + T.union.lingerSeconds);
+    expect(trio).toBeLessThan(T.cutIn.maxSeconds);
+    expect(spectacleExtraSeconds(T)).toBeCloseTo(T.union.igniteSeconds + T.cutIn.maxSeconds + T.hitStop.runBudget + T.union.lingerSeconds);
     expect(spectacleExtraSeconds(T)).toBeLessThanOrEqual(9.2 + 1e-9);
   });
 });

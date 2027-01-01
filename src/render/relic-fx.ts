@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import type { Projectile, RelicCue } from '../sim/types';
+import type { Monster, Projectile, RelicCue } from '../sim/types';
+import type { RelicDye } from '../fling';
+import { IceBlocks } from './ice-block';
 import { createActor, type Actor } from './assets';
 import { makeFlame, FIRE } from './toon-fx';
 import type { Stage } from './scene';
@@ -8,13 +10,48 @@ const TAU = 2 * Math.PI;
 const WHITE = 0xfffce9, GOLD = 0xffbd24, ICE = 0x5ef6ff, BLUE = 0x3662ff;
 const LIME = 0x9aff45, GREEN = 0x00c999, VIOLET = 0xae54ff, PINK = 0xff64bb;
 const LAVA = 0xff4525, INK = 0x321d50;
+const BOLT = 0xffdc1c, AMBER = 0xff9a00, ABYSS = 0x5a10b4, FROST = 0xa8f6ff;
+/** 각성한 화살이 휩쓴 번개(유물의 번개가 아니다)를 나타내는 반경 */
+export const SWEEP_ARC = 2;
+/** 얼음덩이를 그리는 가장 먼 거리(m)와 수 */
+const ICE_FAR = 160, ICE_MAX = 160;
+
+/** 벼락 줄기: 가운데는 희고 바깥으로 노랑, 가장자리만 주황. 렌즈 바로 앞의 줄기는 가늘어져 화면을 덮지 않는다. */
+const boltMaterial = new THREE.ShaderMaterial({
+  vertexShader: /* glsl */ `#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec3 vAxis, vMid, vAt; varying float vWide;
+void main() {
+  mat4 m = modelViewMatrix * instanceMatrix;
+  vAxis = normalize((m * vec4(0., 1., 0., 0.)).xyz); vMid = m[3].xyz;
+  float near = smoothstep(5., 18., length(vMid));
+  vWide = max(length(instanceMatrix[0].xyz) * near, 1e-4);
+  vec4 at = m * vec4(position.x * near, position.y, position.z * near, 1.);
+  vAt = at.xyz;
+  gl_Position = projectionMatrix * at;
+  #include <logdepthbuf_vertex>
+}`,
+  fragmentShader: /* glsl */ `#include <common>
+#include <logdepthbuf_pars_fragment>
+varying vec3 vAxis, vMid, vAt; varying float vWide;
+void main() {
+  // 화면에서 줄기의 가운데 선까지 잰 거리
+  vec3 side = normalize(cross(vAxis, normalize(-vAt)));
+  float q = abs(dot(vAt - vMid, side)) / vWide;
+  vec3 col = q < .16 ? vec3(1.) : q < .6 ? vec3(1., .78, .04) : vec3(1., .47, 0.);
+  gl_FragColor = vec4(pow(col, vec3(2.2)) * 1.7, 1.);
+  #include <logdepthbuf_fragment>
+  #include <colorspace_fragment>
+}`,
+});
 const duration: Record<RelicCue['kind'], number> = {
-  cinder: .14, moon: .29, split: .24, flame: .56, judgment: .38, echo: .38, arc: .23, pull: .28,
+  cinder: .14, moon: .29, split: .24, flame: .56, judgment: .38, echo: .38, arc: .34, pull: .5,
   fuse: .32, eruption: .5, element: .44, time: .64, quake: .46, freeze: 1.2, giant: .51,
   reset: .84, breath: .35, knight: .86,
 };
 
 interface Live { cue: RelicCue; age: number }
+const { lerp } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** 각진 결정·빛줄기와 지면 고리·불길 세 묶음만 갱신한다. 외곽선은 무대의 InkPass가 그린다. */
@@ -24,6 +61,12 @@ export class RelicFx {
   private readonly shards: THREE.InstancedMesh;
   private readonly rings: THREE.InstancedMesh;
   private readonly flames: THREE.InstancedMesh;
+  private readonly bolts: THREE.InstancedMesh;
+  private readonly ice = new IceBlocks(ICE_MAX);
+  /** 효과가 스친 자리(세계 좌표, 반경, 물감) */
+  onStain?: (wx: number, wy: number, r: number, dye: RelicDye) => void;
+  /** 지금 얼어 있는 몬스터들 */
+  iced?: () => Iterable<Monster>;
   private readonly matrix = new THREE.Matrix4();
   private readonly rot = new THREE.Quaternion();
   private readonly dir = new THREE.Vector3();
@@ -45,7 +88,9 @@ export class RelicFx {
     this.rings = new THREE.InstancedMesh(new THREE.TorusGeometry(1, .033, 5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial(), 80);
     const fire = makeFlame(FIRE);
     this.flames = new THREE.InstancedMesh(fire.geometry, fire.material, 72);
-    for (const batch of [this.shards, this.rings, this.flames]) {
+    this.bolts = new THREE.InstancedMesh(crystal, boltMaterial, 256);
+    stage.origin.add(this.ice.mesh);
+    for (const batch of [this.shards, this.rings, this.flames, this.bolts]) {
       batch.count = 0;
       batch.visible = false;
       batch.frustumCulled = false;
@@ -67,7 +112,7 @@ export class RelicFx {
   clear(): void {
     this.live.length = this.trails.length = 0;
     for (const guard of this.guards) guard.object.visible = false;
-    this.shards.visible = this.rings.visible = this.flames.visible = false;
+    this.shards.visible = this.rings.visible = this.flames.visible = this.bolts.visible = this.ice.mesh.visible = false;
   }
 
   emit(cue: RelicCue): void {
@@ -83,8 +128,11 @@ export class RelicFx {
       guard.object.rotation.y = Math.atan2((cue.tx ?? 2 * cue.wx) - cue.wx, cue.wy - (cue.ty ?? 2 * cue.wy));
       guard.play(cue.tx == null ? 'idle' : 'attack', cue.tx == null);
     }
+    if (cue.kind === 'arc' && cue.radius < SWEEP_ARC) { this.onStain?.(cue.wx, cue.wy, 2.6, 'volt'); this.onStain?.(cue.tx!, cue.ty!, 2.6, 'volt'); }
+    else if (cue.kind === 'pull') this.onStain?.(cue.wx, cue.wy, cue.radius, 'abyss');
+    else if (cue.kind === 'freeze') this.onStain?.(cue.wx, cue.wy, cue.radius + .5, 'frost');
     // 잦은 탐색·연쇄가 화면 전체를 가리지 않게 같은 종류의 오래된 것부터 교체한다.
-    const limit = cue.kind === 'pull' ? 2 : cue.kind === 'arc' || cue.kind === 'split' ? 8 : 6;
+    const limit = cue.kind === 'pull' ? 3 : cue.kind === 'arc' || cue.kind === 'split' ? 8 : cue.kind === 'freeze' ? 12 : 6;
     let count = 0;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const other = this.live[i].cue;
@@ -98,7 +146,7 @@ export class RelicFx {
 
   trail(p: Projectile, pos: THREE.Vector3): void {
     if (this.trails.length >= 24) return;
-    const color = p.extra === 'echo' ? VIOLET : p.extra === 'moon' && p.lane! < 0 ? PINK : ICE;
+    const color = p.extra === 'echo' ? VIOLET : p.extra === 'moon' ? p.lane! < 0 ? PINK : ICE : LIME;
     this.trails.push({ x: pos.x, y: pos.y, z: pos.z, color, size: p.giant ?? 1 });
   }
 
@@ -106,15 +154,15 @@ export class RelicFx {
     if (batch.count >= batch.instanceMatrix.count || w <= .001 || h <= .001) return;
     this.matrix.compose(this.pos.set(x, y, z), this.rot, this.scale.set(w, h, w));
     batch.setMatrixAt(batch.count, this.matrix);
-    if (batch !== this.flames) batch.setColorAt(batch.count, this.tint.setHex(color));
+    if (batch !== this.flames && batch !== this.bolts) batch.setColorAt(batch.count, this.tint.setHex(color));
     batch.count++;
   }
 
-  private cut(x: number, y: number, z: number, u: number, v: number, w: number, width: number, color: number): void {
+  private cut(x: number, y: number, z: number, u: number, v: number, w: number, width: number, color: number, into = this.shards): void {
     const len = this.dir.set(u - x, v - y, w - z).length();
     if (len < .001) return;
     this.rot.setFromUnitVectors(UP, this.dir.divideScalar(len));
-    this.put(this.shards, (x + u) / 2, (y + v) / 2, (z + w) / 2, width, len * .61, color);
+    this.put(into, (x + u) / 2, (y + v) / 2, (z + w) / 2, width, len * .61, color);
   }
 
   private ring(x: number, y: number, z: number, radius: number, color: number): void {
@@ -123,7 +171,8 @@ export class RelicFx {
   }
 
   update(dt: number): void {
-    this.shards.count = this.rings.count = this.flames.count = 0;
+    this.shards.count = this.rings.count = this.flames.count = this.bolts.count = 0;
+    this.freeze();
     for (const guard of this.guards) if (guard.object.visible) {
       guard.update(dt);
       // 자리를 옮겼거나 적이 없어 창을 던지지 않으면 물러난다
@@ -142,7 +191,7 @@ export class RelicFx {
       if (t >= 1) this.live.splice(i, 1);
       else this.draw(l.cue, t);
     }
-    for (const b of [this.shards, this.rings, this.flames]) {
+    for (const b of [this.shards, this.rings, this.flames, this.bolts]) {
       b.visible = b.count > 0;
       if (!b.visible) continue;
       for (const attr of [b.instanceMatrix, b.instanceColor]) {
@@ -151,6 +200,31 @@ export class RelicFx {
         attr.addUpdateRange(0, b.count * attr.itemSize);
         attr.needsUpdate = true;
       }
+    }
+  }
+
+  /** 얼어붙은 몬스터를 저마다 조금씩 다르게 돌아간 얼음덩이에 가둔다. */
+  private freeze(): void {
+    this.ice.clear();
+    for (const m of this.iced?.() ?? []) {
+      if (!m.alive || Math.hypot(m.wx - this.stage.focusX, m.wy - this.stage.focusY) > ICE_FAR) continue;
+      const w = Math.max(1.5, m.radius * 2.7), h = m.height * 1.2 + .3;
+      this.rot.setFromEuler(this.turn.set((m.id % 5 - 2) * .04, m.id * 1.7, 0, 'YXZ'));
+      this.ice.add(this.matrix.compose(this.pos.set(m.wx, h * .48, -m.wy), this.rot, this.scale.set(w, h, w)), Math.min(1, (m.frozen ?? 0) * 3));
+    }
+    this.ice.commit();
+  }
+  private readonly turn = new THREE.Euler();
+
+  /** 꺾이며 이어지는 벼락 한 줄기. 높은 데서 시작하면 내리꽂히는 기둥이다. */
+  private fork(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, n: number, sway: number, wide: number, beat: number): void {
+    const len = Math.max(.01, Math.hypot(x1 - x0, z1 - z0)), high = y0 > 5, sx = high ? 1 : -(z1 - z0) / len, sz = high ? .4 : (x1 - x0) / len;
+    let a = x0, b = y0, c = z0;
+    for (let j = 1; j <= n; j++) {
+      const f = j / n, o = j === n ? 0 : (j % 2 ? 1 : -1) * sway * (.25 + 1.1 * Math.abs(Math.sin(beat * 5.1 + j * 2.9 + x1)));
+      const u = lerp(x0, x1, f) + o * sx, v = lerp(y0, y1, f) + (high ? 0 : Math.abs(o) * .8), w = lerp(z0, z1, f) + o * sz;
+      this.cut(a, b, c, u, v, w, wide, BOLT, this.bolts);
+      a = u; b = v; c = w;
     }
   }
 
@@ -169,6 +243,19 @@ export class RelicFx {
         return;
       }
       case 'arc': {
+        if (r < SWEEP_ARC) {
+          // 천둥 망치: 하늘에서 내리꽂힌 노란 벼락이 옆으로 튄다
+          const fade = Math.min(1, k * 2.2), beat = Math.floor(t * 7), tx = x + dx, tz = z + dz;
+          this.fork(x, 1.2, z, tx, 1.2, tz, 5, .8, .42 * fade, beat);
+          // 벼락 기둥은 서넛에 하나만: 줄지어 서면 울타리처럼 보인다
+          if (Math.abs(Math.sin(tx * 12.9 - tz * 7.3)) < .5) this.fork(tx + 2.5, 15, tz - 1, tx, .3, tz, 9, 1.3, .42 * fade, beat);
+          this.ring(tx, .16, tz, 1 + 2.2 * ease, BOLT);
+          for (let j = 0; j < 6; j++) {
+            const q = j * TAU / 6 + tx * 1.7 % TAU, g = .6 + 2.2 * ease, u = Math.cos(q), w = Math.sin(q);
+            this.cut(tx + g * u, .5, tz + g * w, tx + (g + 1.1) * u, 1.6 * k + .4, tz + (g + 1.1) * w, .24 * fade, j % 2 ? AMBER : BOLT);
+          }
+          return;
+        }
         let a = x, b = 1, c = z;
         for (let j = 1; j <= 7; j++) {
           const f = j / 7, offset = j === 7 ? 0 : (j % 2 ? 1 : -1) * (.3 + .14 * Math.sin(38 * t + j));
@@ -231,10 +318,14 @@ export class RelicFx {
         return;
       }
       case 'pull':
-        for (let j = 0; j < 4; j++) {
-          for (let i = 0; i < 6; i++) {
-            const a = t * 5 + j * TAU / 4 + i * .24, d = r * k * (1 - i / 8);
-            this.cut(x + d * Math.cos(a), .2, z + d * Math.sin(a), x + d * .84 * Math.cos(a + .28), .4, z + d * .84 * Math.sin(a + .28), .18 * swell, i > 3 ? PINK : VIOLET);
+        // 심연의 마도서: 가운데로 감겨 들며 솟는 보라 소용돌이
+        this.ring(x, .14, z, r * (.25 + .75 * k), ABYSS);
+        this.ring(x, .5, z, r * .62 * k + .4, VIOLET);
+        for (let j = 0; j < 5; j++) {
+          for (let i = 0; i < 7; i++) {
+            const a = t * 9 + j * TAU / 5 + i * .34, d = r * (.35 + .65 * k) * (1 - i / 8), d2 = d * .8;
+            this.cut(x + d * Math.cos(a), .25 + i * i * .085, z + d * Math.sin(a), x + d2 * Math.cos(a + .4), .25 + (i + 1) ** 2 * .085, z + d2 * Math.sin(a + .4),
+              (.62 - i * .05) * swell, i > 4 ? PINK : i % 2 ? VIOLET : ABYSS);
           }
         }
         return;
@@ -280,16 +371,16 @@ export class RelicFx {
       default: {
         const frost = e.kind === 'freeze';
         const quake = e.kind === 'quake';
-        const color = quake ? GOLD : e.kind === 'echo' ? VIOLET : ICE;
+        const color = quake ? GOLD : e.kind === 'echo' ? VIOLET : frost ? FROST : e.kind === 'giant' ? LIME : ICE;
         const size = frost ? r : r * ease;
         this.ring(x, .12, z, size, color);
         for (let j = 0; j < 12; j++) {
           const a = TAU * j / 12 + (frost ? 0 : t * 1.8);
           const u = Math.cos(a), v = Math.sin(a), d = size * (j % 2 ? .9 : .61);
           const y = frost ? .02 : quake ? .08 : .25;
-          const h = frost ? (j % 3 ? 1.5 : 2.6) : quake ? .24 : 1.3;
+          const h = frost ? (j % 3 ? 1.7 : 3) : quake ? .24 : 1.3;
           const reach = d * (frost ? 1.2 : quake ? 1.4 : .8);
-          this.cut(x + u * d, y, z + v * d, x + u * reach, y + h * swell, z + v * reach, (frost ? .41 : .23) * swell,
+          this.cut(x + u * d, y, z + v * d, x + u * reach, y + h * swell, z + v * reach, (frost ? .62 : .23) * swell,
             j % 3 ? color : quake ? INK : WHITE);
         }
       }

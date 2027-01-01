@@ -33,7 +33,7 @@ export interface VisitorTuning {
   /** 집을 때리는 마물. most·others·limit는 용사 수(1..4)마다 */
   /** home.ramp: 길이 열린 뒤 적이 다 몰려올 때까지 조금씩 느는 시간(초) */
   home: { ramp: number; every: number; most: number[]; others: number[]; limit: number[]; column: number[]; rail: number; rebuild: number;
-    hold: number; mend: number; grace: number; dwarves: number; tidy: number; turret: number };
+    hold: number; mend: number; grace: number; /** 집이 맞는데도 이만큼(초) 손대지 않으면 자리 없는 마물이 춤추며 논다 */ ignored: number; dwarves: number; tidy: number; turret: number };
 }
 
 export interface Balance {
@@ -486,6 +486,8 @@ export interface Progress {
   codexSeen?: number;
   codexRead?: string[];
   codexOrder?: string[];
+  /** 고양이가 주운 유물 사진 */
+  photos?: string[];
   raidsCleared: number; raidPending: boolean;
   /** 직전 시간제 습격 이후 마당과 공격 비행에서 흐른 초 */
   raidElapsed: number;

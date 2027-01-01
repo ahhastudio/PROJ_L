@@ -58,6 +58,9 @@ body:has(.touch-ui.on) .q-key { display:none; }
 .hud-tree { position:relative; flex:none; width:5.06em; height:7em; pointer-events:auto; touch-action:none; cursor:pointer; }
 .hud-cloth { position:absolute; left:.47em; top:1.55em; width:4.125em; height:5em; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; padding-top:.72em; border:.19em solid var(--ink); border-radius:.31em .31em .56em .56em; background:var(--cotton); color:var(--ink); box-shadow:0 .19em 0 #1d142099; transform-origin:50% -.38em; transition:transform .18s; }
 .hud-codexbtn .hud-cloth { top:2em; }
+.hud-scenes .hud-cloth { top:1.8em; }
+.hud-state { position:absolute; left:-.9em; top:.35em; padding:0 .45em; line-height:1.6; border:.17em solid var(--ink); border-radius:.9em; background:#8b7a66; color:#fff; font-size:.72em; font-weight:900; }
+.hud-state.on { background:#3fa35b; }
 .hud-cloth::before, .hud-gold::before, .hud-gold::after { content:''; position:absolute; box-sizing:border-box; width:.69em; height:1.56em; border:.16em solid var(--ink); border-radius:.19em; background:var(--clip); }
 .hud-cloth::before { left:50%; top:-.95em; margin-left:-.345em; }
 .hud .hud-cloth svg { width:2.25em; height:2.25em; flex:none; }
@@ -90,7 +93,7 @@ body:has(.touch-ui.on) .q-key { display:none; }
 .hud-gain[data-heat="3"] { font-size:44px; color:#ff9d1f; }
 body:has(.touch-ui.on) .hud-tree-key { display:none; }
 /* 가로로 쥔 휴대폰은 엄지 옆에 스킬 단추가 따로 있다 */
-@media (orientation:landscape) { body:has(.touch-ui.on) .hud-tree:not(.hud-codexbtn) { display:none; } }
+@media (orientation:landscape) { body:has(.touch-ui.on) .hud-tree:not(.hud-codexbtn,.hud-scenes) { display:none; } }
 @media (orientation:portrait) and (max-width:700px) {
   .hud-line { margin-top:0; padding-left:.3em; }
   .hud-tree { width:4.6em; } .hud-cloth { left:.24em; }

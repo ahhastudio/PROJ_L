@@ -168,7 +168,8 @@ export class CatModel {
   readonly group = new THREE.Group();
   /** 몸 전체. 자세를 바꿀 때 눌렸다 펴진다 */
   private readonly flesh = new THREE.Group();
-  private readonly head = new THREE.Group();
+  /** 입에 문 것이 매달릴 자리 */
+  readonly head = new THREE.Group();
   private readonly bodies = new Map<string, THREE.Object3D>();
   private readonly eyes = new Map<string, THREE.Object3D>();
   private readonly coat = new CatCoat();

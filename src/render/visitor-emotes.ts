@@ -1,23 +1,12 @@
 import * as THREE from 'three';
 import type { Visitor } from '../sim/yard-visitors';
 import type { Stage } from './scene';
+import { emoteLabel } from './toon-fx';
 
 function label(sleep: boolean): THREE.SpriteMaterial {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.lineJoin = 'round';
-  c.strokeStyle = '#231c35';
-  c.fillStyle = sleep ? '#e1faff' : '#ffda47';
-  const letters = sleep ? [[22, 91, 31], [55, 68, 44], [94, 34, 57]] : [[64, 68, 110]];
-  for (const [x, y, size] of letters) {
-    c.font = 'italic 900 ' + size + 'px sans-serif';
-    c.lineWidth = size * .18;
-    c.strokeText(sleep ? 'Z' : '!', x, y);
-    c.fillText(sleep ? 'Z' : '!', x, y);
-  }
+  emoteLabel(canvas.getContext('2d')!, sleep);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   return new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false });
@@ -36,6 +25,19 @@ export class VisitorEmotes {
   clear(): void {
     for (let i = 0; i < this.count; i++) this.pool[i].visible = false;
     this.count = 0;
+  }
+
+  /** 잠든 고양이 위로 피어오르는 Z 하나(sim 좌표, 높이 h) */
+  sleepy(wx: number, wy: number, h: number, size: number): void {
+    if (typeof document === 'undefined' || size <= .01) return;
+    const material = this.nap ??= label(true);
+    let sprite = this.pool[this.count];
+    if (!sprite) { sprite = new THREE.Sprite(material); this.pool.push(sprite); this.stage.origin.add(sprite); }
+    this.directions[this.count++] = Infinity;
+    sprite.material = material;
+    sprite.visible = true;
+    sprite.scale.setScalar(size);
+    this.stage.place(sprite, wx, wy, h);
   }
 
   /** wx, wy: 선 자리, far: 이 거리(m)까지 보인다, tall: 머리 위 높이(m), large: 크기 배율 */

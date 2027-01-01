@@ -14,6 +14,7 @@ import { BEASTS, BeastPack } from './beasts';
 import { guardianEye } from '../guardian-size';
 import { framePanel } from '../storyboard/framing';
 import { toonTarget } from './toon';
+import { SIDE_GROW } from './duo-cut';
 
 /** 컷인 카메라만 보는 층(배우와 빛에 더 켠다). */
 
@@ -273,7 +274,6 @@ export class CutInRenderer {
         r.render(this.panel, this.frontal);
         continue;
       }
-      const armed = trio && i === ARMED;
       this.aim(objects[i], i, t, tile, n);
       // 합동기 컷인은 각 타일 중심을 기준으로 두 손을 투영한다.
       if (n >= 2 && palms) {
@@ -295,8 +295,8 @@ export class CutInRenderer {
           pair.setComponent(j * 2, .5 * this.hand.x);
           pair.setComponent(j * 2 + 1, .5 * this.hand.y);
         }
-        // 기다리던 주인공의 기는 손이 아니라 무기에 모인다
-        const point = armed && gatherPoint(objects[i]);
+        // 3인은 손이 아니라 무기에서 쏜다
+        const point = trio && gatherPoint(objects[i]);
         if (point) {
           point.getWorldPosition(this.hand).applyMatrix4(this.cam.matrixWorldInverse);
           palmDepth?.[i]?.set(-this.hand.z, -this.hand.z);
@@ -306,9 +306,9 @@ export class CutInRenderer {
       }
       // 칸마다 한 명: 곁에 선 동료가 끼어들지 않게
       for (const o of party) o.visible = o === objects[i];
-      // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다(3인의 주인공은 무기로 공격하므로 쥔 채로)
+      // 큰 무기가 얼굴을 가리지 않게 얼굴만 그린다(3인은 저마다 무기로 공격하므로 쥔 채로)
       const weapon = objects[i].getObjectByName(WEAPON_CORE), held = weapon?.visible ?? false;
-      if (weapon && !armed) weapon.visible = false;
+      if (weapon && !trio) weapon.visible = false;
       try { r.render(scene, this.cam); }
       finally { if (weapon) weapon.visible = held; }
     }
@@ -375,6 +375,7 @@ export class CutInRenderer {
     const hug = i === this.view.lead ? this.view.hug : 0, room = trio && i === ARMED ? ARMED_GROW - 1 : 0;
     if (hug > 0) this.leaveStage(obj, hug, room);
     else if (room) this.widen(1 + room);
+    else if (trio) this.spread(SIDE_GROW);
     if (this.sun) {
       const main = this.party0.get(this.lead ?? obj);
       if (main !== undefined) {
@@ -393,6 +394,9 @@ export class CutInRenderer {
   /** 얼굴 크기는 그대로 두고 칸과 화각을 같은 배율로 넓힌다. */
   private widen(grow: number): void {
     this.view.leadGrow = grow;
+    this.spread(grow);
+  }
+  private spread(grow: number): void {
     this.cam.fov = 2 * Math.atan(Math.tan(this.cam.fov * Math.PI / 360) * grow) * 180 / Math.PI;
     this.cam.updateProjectionMatrix();
   }

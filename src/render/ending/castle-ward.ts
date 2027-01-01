@@ -286,7 +286,7 @@ export class CastleWard {
   private readonly seals: { disc: ReturnType<typeof sealPlate>; flash: Part; ring: T.Mesh<T.RingGeometry, T.MeshBasicMaterial> }[] = [];
 
   /** tints: 봉인이 깨지거나 빛날 때의 색(직업 순서), dyes: 꽂힌 자리에서 튀는 네 빛. 없으면 저마다의 신수의 색 */
-  constructor(tone = DEMON_WARD, tints?: readonly number[], dyes?: readonly number[]) {
+  constructor(private readonly tone = DEMON_WARD, tints?: readonly number[], dyes?: readonly number[]) {
     this.shell = makeShell(tone); this.shards = makeShards(tone);
     for (const m of [this.shell, this.shards]) { m.position.copy(CENTER); m.renderOrder = 8; }
     this.shell.scale.set(RADIUS, RADIUS * TALL, RADIUS);
@@ -346,7 +346,7 @@ export class CastleWard {
     this.seals.forEach(({ disc, flash, ring }, i) => {
       const { show, pop, lead, out, lit, flash: age } = p.seals[i], u = disc.material.uniforms;
       // 문양은 떠오르며 살짝 넘쳤다가 자리 잡고, 부딪히기 직전에 달아오르며 떤다
-      disc.visible = show > 0 && out < .85;
+      disc.visible = !this.tone.holy && show > 0 && out < .85;   // 인간 성의 결계에는 신수의 문장이 없다
       disc.scale.setScalar(SEAL_SIZE * show * (1 + .35 * pop + .08 * lead));
       disc.rotation.z = out < 0 ? .06 * lead * Math.sin(t * 80) : 0;
       u.uOut.value = out; u.uLead.value = out < 0 ? lead : 1; u.uLit.value = lit;

@@ -16,6 +16,7 @@ import { buyNode, canBuy, nodePrice, requirementsMet } from '../sim/progress';
 import { CLASS_ORDER } from '../sim/types';
 import type { Branch, ClassId, GameData, NodeDef, Progress } from '../sim/types';
 import { formatNumber } from './format';
+import { earning, HeroCard } from './hero-card';
 import { heroSheet, sheetValue, STAT_HINTS, type SheetCard } from './hero-sheet';
 
 /** 가격·골드 표시(1.2K · 3.4M · 1.0e15). */
@@ -476,6 +477,7 @@ export class TreeScreen {
   private readonly straps = svg('g', 'tree-straps');
   private readonly gold: HTMLElement;
   private readonly scroll = el('div', 'q-scroll tree-panel-scroll');
+  private readonly card = new HeroCard();
   private readonly buyBtn = el('button', 'q-big tree-buy');
   private readonly batchBtn = el('button', 'q-plain tree-batch');
   private readonly nodes = new Map<string, NodeView>();
@@ -758,7 +760,7 @@ export class TreeScreen {
       bindAria(button, tab === 'all' ? 'Overview' : tab === 'house' ? 'House' : tab);
       const count = el('span', 'q-count q-num');
       button.append(count);
-      button.addEventListener('click', () => this.look(tab, true));
+      button.addEventListener('click', () => { this.model.select(null); this.look(tab, true); this.refresh(); });
       this.tabs.set(tab, { button, count });
       box.append(button);
     }
@@ -779,6 +781,7 @@ export class TreeScreen {
     if (!id) return false;
     const first = !this.model.state(id).bought;
     if (!this.model.buySelected(count)) return false;
+    this.card.bump();
     this.refresh();
     if (first) this.tie(id, id);
     const lift = this.nodes.get(id)!.lift;
@@ -891,12 +894,21 @@ export class TreeScreen {
 
   /** 영웅 상태표. 고른 노드가 있으면 한 단계 올렸을 때 바뀌는 값을 '→'로 함께 보인다. */
   private showSheet(preview?: string): void {
-    const rates = this.o.goldRate?.(), box = el('div', 'tree-sheet');
-    for (const card of heroSheet(this.model.getProgress(), this.model.data, preview)) if (card.hired) box.append(this.sheetCard(card, rates?.[card.cls as ClassId]));
-    this.scroll.append(el('h2', '', 'Stats'), box);
+    const rates = this.o.goldRate?.(), box = el('div', 'tree-sheet'), who = this.face();
+    const cards = heroSheet(this.model.getProgress(), this.model.data, preview).filter(c => c.hired && (!who || c.cls === who));
+    for (const card of cards) box.append(this.sheetCard(card, rates?.[card.cls as ClassId], !who));
+    if (!who) { this.card.stop(); this.scroll.append(el('h2', '', 'Stats'), box); return; }
+    const rate = rates?.[who] ?? 0, rows = cards.reduce((n, c) => n + c.rows.length, 0);
+    this.scroll.append(this.card.el, box);
+    this.card.show(who, tr(HERO_NAME[who]), cards.length > 0, rate > 0 ? earning(rate < 10 ? rate.toFixed(1) : formatNumber(rate)) : '', this.scroll.clientHeight - 30 - 21 * rows);
+  }
+  /** 큰 그림으로 보이는 영웅: 고른 스킬의 영웅, 없으면 왼쪽에서 고른 영웅. 전체와 집에서는 없다. */
+  private face(): ClassId | null {
+    const id = this.model.selected, branch = id ? this.model.def(id).branch : this.current;
+    return CLASS_ORDER.find(c => c === branch) ?? CLASS_ORDER.find(c => c === this.current) ?? null;
   }
 
-  private sheetCard(card: SheetCard, rate: number | undefined): HTMLElement {
+  private sheetCard(card: SheetCard, rate: number | undefined, titled: boolean): HTMLElement {
     const box = el('section', 'tree-card');
     const head = el('header', 'tree-card-head');
     if (card.cls !== 'party') head.append(el('span', `tree-card-face portrait portrait-${card.cls} ${BRANCH_CLASS[card.cls]}`));
@@ -906,7 +918,7 @@ export class TreeScreen {
       earn.append(el('span', 'hud-coin'), document.createTextNode(tr('{0}/s', rate < 10 ? rate.toFixed(1) : formatNumber(rate))));
       head.append(earn);
     }
-    box.append(head);
+    if (titled) box.append(head);
     const rows = el('dl', 'tree-card-rows');
     for (const r of card.rows) {
       const dd = el('dd', 'q-num');

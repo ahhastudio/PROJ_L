@@ -1,4 +1,4 @@
-import { fencePosts, pickSeat, ROW, type Seat, SEATS, toSeat } from './house-ring';
+import { fencePosts, pickSeat, ROW, ROWS, type Seat, SEATS, toSeat } from './house-ring';
 import type { Road } from './yard-siege';
 import { peacefulAt, toLocal, zoneAt } from './field';
 import type { Population, PopulationSave, WorldPoint } from './population';
@@ -126,8 +126,6 @@ const TAIL_FULL = 120;
 /** 앞사람과의 간격(m): 집 앞은 빽빽하고 뒤로 갈수록 성기다. 걷는 동안에는 바짝 따라붙는다. 간격이 SLACK만큼 더 벌어지면 제 걸음을 다 낸다 */
 const HEADWAY = 1.5, LOOSE = .016, SLACK = 1.1, SHOULDER = .78;
 /** 떼로 덤비는 한 무리의 가장 많은 수와 모이는 거리(m), 다음 떼까지 더 쉬는 몫(앞줄에서 떼로 나서면 울타리가 더 빨리 뚫린다) */
-/** 울타리 안에 들이는 수: 집을 때리는 앞줄과 그 뒤에서 빈자리를 노리는 몇 마리 */
-const ROOM = SEATS.filter((s) => !s.row).length + 8;
 const BAND = 8, BAND_REACH = 6, REST = 1.25;
 /** 길목은 좁고 들판에서는 대열이 조금씩 넓어졌다 좁아진다. */
 export function columnHalf(along: number): number {
@@ -168,8 +166,15 @@ export class YardVisitors {
   limit = MAX_GUESTS;
   /** 마지막에 공격한 길에 늘어서는 행렬의 수. 다른 길도 행렬이 끊기지 않을 만큼 채운다 */
   columnSize = 0;
-  /** 집을 치우는 동안의 휴전: 덤비지 않고 둘레에서 쉬고 잔다 */
+  /** 집을 치우는 동안의 휴전: 와 있던 마물은 모두 들판으로 돌아가고, 다 치울 때까지 새로 오지 않는다 */
   truce = false;
+  /** 주인이 오래 손 놓고 있다. 이때만 춤춘다(막는 중이면 약만 올린다) */
+  ignored = false;
+  /** 춤추는 마물의 자리와, 모두가 맞추는 박자(1이면 한 박, 0.5초) */
+  readonly dancers: { wx: number; wy: number }[] = [];
+  get danceBeat(): number { return this.time * 2; }
+  /** 울타리 안에서 마물이 비켜 서는 것: 영웅과 포탑의 자리와 몸통 반지름 */
+  readonly solid: { x: number; y: number; r: number }[] = [];
   /** 방금 한꺼번에 나선 수. 그만큼 다음 차례가 늦게 온다 */
   sent = 1;
   /** 집을 갉는 힘, 지금 때리는 마물, 이번에 무너진 울타리 칸 */
@@ -185,6 +190,8 @@ export class YardVisitors {
   private most = 0;
   /** 큰 습격 중에는 뒷줄도 쉬지 않는다 */
   restless = false;
+  /** 길이 갓 뚫렸다: 화난 무리가 먼 데서 내달려 온다 */
+  rushing = false;
   /** 큰 습격(또는 그 직전의 집결): 열린 길 모두와, 다 열린 쪽은 길 사이 들판까지 채워 온다 */
   encircle = false;
   /** 집결 중: 멀리서 고리를 이루고 때를 기다린다 */
@@ -568,7 +575,7 @@ export class YardVisitors {
     // 울타리에 붙을 자리가 없는 뒷줄은 기다리다 지쳐 쉰다. 앞이 크게 비면 일어나고, 울타리가 뚫리면 가까운 쪽은 모두 깬다
     if (g.afoot) g.bored = Math.max(0, g.bored - 3 * dt); else g.bored += dt;
     const resting = !this.restless && r > this.inner + (this.gaps.length ? 18 : 6) && r < 80 && g.bored > 5 + 1.3 * g.napDelay && gap < headway + 2.5;
-    const want = resting ? 0 : g.stride * (this.encircle && g.queued && r > ROAD_END ? CHARGE : 1) * clamp01((gap - headway) / SLACK);
+    const want = resting ? 0 : g.stride * (this.encircle && g.queued && r > ROAD_END ? CHARGE : this.rushing && g.queued && near === this.roads.length - 1 ? 1 + 2.4 * clamp01((r - ROAD_END - 4) / 40) : 1) * clamp01((gap - headway) / SLACK);
     g.flow += (want - g.flow) * (1 - Math.exp(-(want > g.flow ? 3 : 7) * dt));
     g.afoot = g.flow > (g.afoot ? .15 : .4);
     const pace = walkFactor(g), drift = Math.max(-1, Math.min(1, push * 1.6 + aside * .35)) * (.35 + .45 * g.flow) * (Math.abs(push) + Math.abs(aside) > .3 ? 1 : 0);
@@ -661,7 +668,7 @@ export class YardVisitors {
     for (const g of this.guests) {
       if (!g.leaving) continue;
       if (!g.monster.alive) g.leaving = false;
-      else if (!g.queued && this.inFront(g.angle) && this.fits(g.angle, Math.max(this.inner, g.range), g)) { g.leaving = false; g.home = Math.max(this.inner, g.range); }
+      else if (!this.truce && !g.queued && this.inFront(g.angle) && this.fits(g.angle, Math.max(this.inner, g.range), g)) { g.leaving = false; g.home = Math.max(this.inner, g.range); }
       else if (g.range > LEAVE_AT) {
         g.leaving = g.monster.alive = false;
         if (g.monster.worldId !== undefined) this.population?.putBack(g.monster.worldId);
@@ -895,7 +902,7 @@ export class YardVisitors {
   /** 울타리가 뚫렸을 때 한꺼번에 덤빌 수 있는 수: 집 둘레의 자리와 아직 선 울타리의 앞줄. 안 뚫렸으면 0 */
   places(rails: YardRails): number {
     if (!RAILS.some((_, i) => rails.down(i))) return 0;
-    let n = ROOM;
+    let n = this.seats;
     for (let i = 0; i < this.frontPosts; i++) if (!this.royalPosts[i] && !rails.down(railAt(this.posts[i].angle))) n++;
     return n;
   }
@@ -918,6 +925,7 @@ export class YardVisitors {
       this.attackers.push(g);
       if (g.inside || g.range < fence - 1) within++;
     }
+    this.countSeats();
     for (const g of this.guests) {
       if (!g.raider) continue;
       if (!g.monster.alive) { g.raider = false; g.seat = -1; continue; }
@@ -931,7 +939,7 @@ export class YardVisitors {
         this.surround(g, at);
         rails.busy(g.seat >= 0 ? g.gate : at);
       }
-      else if (rails.down(at) && (g.inside || within < ROOM) && (g.post < 0 || g.range < fence + 5)) {
+      else if (rails.down(at) && (g.inside || within < this.seats) && (g.post < 0 || g.range < fence + 5)) {
         if (!g.inside) { g.inside = true; within++; }
         g.post = -1;
         rails.busy(at);
@@ -939,7 +947,7 @@ export class YardVisitors {
       }
       else {
         g.home = fence;
-        const gap = g.range < fence + 5 && (g.inside || within < ROOM) ? rails.gapNear(g.angle) : -1;
+        const gap = g.range < fence + 5 && (g.inside || within < this.seats) ? rails.gapNear(g.angle) : -1;
         if (gap >= 0) { g.post = -1; this.reframe(g, RAILS[gap] + this.rng.range(-.06, .06), fence); rails.busy(gap); }
         else if (g.monster.type !== 'knight' || g.range < fence + 9) {
           if (g.inside) { g.inside = false; within--; }
@@ -1017,8 +1025,37 @@ export class YardVisitors {
   /** 이번 걸음에 덤비고 있는 마물과, 울타리 둘레에 선 구경꾼. 한 마리가 자리를 찾을 때마다 마당 전체를 훑지 않게 한 번만 추린다 */
   private readonly attackers: Guest[] = [];
   private readonly onlookers: Guest[] = [];
-  /** 집을 둘러싼 뒷줄이 있나(걸음마다 한 번 센다) */
-  private twoDeep = false;
+  /** 집을 둘러싼 맨 뒷줄(걸음마다 한 번 센다) */
+  private deep = 0;
+  /** 영웅이나 포탑이 차지한 자리, 줄마다 남은 자리 수, 들어설 수 있는 자리의 수 */
+  private readonly shut = SEATS.map(() => false);
+  private readonly free = new Array<number>(ROWS).fill(0);
+  private seats = SEATS.length;
+  private countSeats(): void {
+    this.taken.clear(); this.free.fill(0); this.seats = 0;
+    for (const o of this.attackers) if (o.seat >= 0) this.taken.add(o.seat);
+    for (const [i, s] of SEATS.entries()) {
+      const x = s.r * Math.sin(s.angle), y = s.r * Math.cos(s.angle), room = this.taken.has(i) ? .7 : 1;
+      if ((this.shut[i] = this.solid.some((o) => (x - o.x) ** 2 + (y - o.y) ** 2 < (o.r + room) ** 2))) continue;
+      this.seats++;
+      if (!this.taken.has(i)) this.free[s.row]++;
+    }
+  }
+  /** 영웅과 포탑에 걸리면 가던 쪽으로 둘레를 미끄러져 돈다 */
+  private dodge(g: Guest, x0: number, y0: number): void {
+    let x = g.range * Math.sin(g.angle), y = g.range * Math.cos(g.angle), hit = false;
+    const dx = x - x0, dy = y - y0, step = Math.hypot(dx, dy);
+    for (const o of this.solid) {
+      let u = x - o.x, v = y - o.y, d = Math.hypot(u, v);
+      const room = o.r + .6;
+      if (d >= room) continue;
+      if (d < 1e-6) { u = 1; v = 0; d = 1; }
+      u /= d; v /= d;
+      const way = dy * u - dx * v >= 0 ? 1 : -1;
+      x = o.x + u * room - v * way * step * .8; y = o.y + v * room + u * way * step * .8; hit = true;
+    }
+    if (hit) { g.angle = Math.atan2(x, y); g.range = Math.min(this.fenceLine - 1.2, Math.hypot(x, y)); }
+  }
 
   /** 구경하거나 차례를 기다리는 마물이 이미 선 자리인가 */
   private stood(s: Seat): boolean {
@@ -1076,11 +1113,17 @@ export class YardVisitors {
     if (g.mount) return;
     const was = g.seat;
     if (was < 0) g.gate = rail;
-    else { g.home = SEATS[was].r; if (!SEATS[was].row) return; }
-    this.taken.clear();
-    for (const o of this.attackers) if (o !== g && o.seat >= 0) this.taken.add(o.seat);
-    const seat = pickSeat(Math.atan2(g.monster.wx, g.monster.wy), this.taken, was >= 0);
-    if (seat < 0) return;
+    let below = ROWS;
+    if (was >= 0) {
+      g.home = SEATS[was].r;
+      // 영웅이 걸어와 겹치면 비켜 서고, 아니면 앞줄이 빌 때 나선다
+      if (!this.shut[was]) below = SEATS[was].row;
+    }
+    const at = Math.atan2(g.monster.wx, g.monster.wy);
+    const seat = this.free.some((n, row) => row < below && n > 0) ? pickSeat(at, this.taken, this.shut, below) : -1;
+    if (seat < 0) { if (was < 0) g.home = g.range; return; }
+    if (was >= 0) { this.taken.delete(was); if (!this.shut[was]) this.free[SEATS[was].row]++; }
+    this.taken.add(seat); this.free[SEATS[seat].row]--;
     g.seat = seat;
     this.reframe(g, Math.atan2(g.monster.wx, g.monster.wy), SEATS[seat].r);
   }
@@ -1090,9 +1133,7 @@ export class YardVisitors {
   /** 집을 돌아 제자리로 걸어간다. 다 왔으면 false */
   private circle(g: Guest, dt: number): boolean {
     const seat = SEATS[g.seat], a = Math.atan2(g.monster.wx, g.monster.wy), r = Math.hypot(g.monster.wx, g.monster.wy);
-    let crowded = false;
-    if (!seat.row) crowded = this.twoDeep;
-    const { out, side, left } = toSeat(a, r, seat, crowded || seat.row > 0), d = Math.hypot(out, side);
+    const { out, side, left } = toSeat(a, r, seat, Math.max(seat.row, this.deep), this.fenceLine - 1.4), d = Math.hypot(out, side);
     if (left < .03) { g.angle = seat.angle; g.home = g.range = seat.r; g.lateral = 0; return false; }
     g.pose = 'walk';
     g.speed = Math.max(g.stride, 5) * (left < 2 ? .6 : 1) * walkFactor(g) * gait(g, d, dt, this.time, 0);
@@ -1102,10 +1143,53 @@ export class YardVisitors {
     g.range = r + out * k;
     g.home = seat.r;
     g.lateral = 0;
+    this.dodge(g, g.monster.wx, g.monster.wy);
     const yaw = g.angle + Math.atan2(-side, -out);
     g.yaw += Math.atan2(Math.sin(yaw - g.yaw), Math.cos(yaw - g.yaw)) * (1 - Math.exp(-dt * 11));
     this.locate(g);
     return true;
+  }
+
+  /**
+   * 마당에 들어왔는데 때릴 자리가 없다: 다 같이 한 박자로 춤추며 논다. 여덟 박마다 동작이 넘어가고, 몇몇만 떠들거나 존다.
+   * 집을 보는 쪽에서 몸을 튼 각을 돌려준다.
+   */
+  private party(g: Guest): number {
+    const beat = this.danceBeat, k = beat % 1, bounce = 4 * k * (1 - k), sway = Math.sin(Math.PI * beat), { seed } = g;
+    if (seed > .88) {
+      g.pose = seed > .96 ? 'sleep' : seed > .92 ? 'sit' : 'chat';
+      if (g.pose === 'chat') g.hop = .1 * bounce;
+      return seed < .92 ? 1.3 : .8;
+    }
+    this.dancers.push(g.monster);
+    g.pose = 'wait';
+    g.squash = .2 * Math.exp(-9 * k);
+    const step = Math.floor(beat) % 8, turn = (a: number, b: number): number => { const t = clamp01((k - a) / (b - a)); return t * t * (3 - 2 * t); };
+    switch (Math.floor(beat / 8) % 4) {
+      case 0:      // 좌우로 몸을 던지며 까딱까딱
+        g.hop = .22 * bounce; g.roll = .36 * sway;
+        return .5 * sway;
+      case 1:      // 한 박에 한 번 뛰며 네 방향을 본다
+        g.pose = 'taunt'; g.hop = .55 * bounce;
+        return Math.PI / 2 * (step + turn(0, .6));
+      case 2:      // 뒤돌아 엉덩이를 흔든다
+        g.hop = .08 * bounce; g.roll = .3 * Math.sin(TAU * beat); g.pitch = .28;
+        return Math.PI + .4 * Math.sin(TAU * beat);
+      default: {   // 세 박을 구르고 네 박째에 높이 뛰어 한 바퀴 돈다
+        const jump = step % 4 === 3;
+        g.pose = 'taunt'; g.hop = (jump ? 1.15 : .16) * bounce; g.roll = jump ? 0 : .22 * sway;
+        return jump ? TAU * turn(.05, .9) : 0;
+      }
+    }
+  }
+
+  /** 집이 무너졌다: 덤비던 것도 줄 서 있던 것도 모두 제자리(들판)로 돌아간다. */
+  disperse(): void {
+    for (const g of this.guests) {
+      if (!g.monster.alive) continue;
+      g.queued = false; g.wander = g.bored = 0;
+      this.retire(g);
+    }
   }
 
   /** 집이 무너졌거나 치우는 중이다: 공격자들이 놀라지 않고 어슬렁어슬렁 물러나 빈자리에 눕는다. */
@@ -1341,7 +1425,8 @@ export class YardVisitors {
       this.nextShuffle = this.rng.range(.3, .8) * this.tune.press * (1 - .7 * this.emptiness);
       if (this.roads.length) this.shuffle();
     }
-    this.twoDeep = this.guests.some((o) => o.raider && o.monster.alive && o.seat >= 0 && !!SEATS[o.seat].row);
+    this.dancers.length = this.deep = 0;
+    for (const o of this.guests) if (o.raider && o.monster.alive && o.seat >= 0) this.deep = Math.max(this.deep, SEATS[o.seat].row);
     this.crowd();
     this.beat ^= 1;
     for (const [i, g] of this.guests.entries()) {
@@ -1373,7 +1458,7 @@ export class YardVisitors {
       }
       if (slides(g, dt, (x) => this.reframe(x, x.angle, x.home))) continue;
       if (!g.alert && this.pressing(g)) { g.trod = true; this.tread(g, i, dt + late, late > 0 || !g.afoot && !g.flow || ((i ^ this.beat) & 1) === 0); continue; }
-      g.flow = g.queued ? Math.min(9, g.speed) : 0;
+      g.flow = g.queued ? Math.min(this.rushing ? 22 : 9, g.speed) : 0;
       if (g.raider && g.seat >= 0 && !g.alert && this.circle(g, dt)) continue;
       if (g.raider && g.post >= 0 && !g.alert && (g.brace <= 0 || g.range - g.home <= 1) && this.skirt(g, dt)) continue;
       let forward = g.range - g.home;
@@ -1408,9 +1493,13 @@ export class YardVisitors {
         g.speed = d > 12 ? Math.max(g.march, d / 6) : d > 2 ? g.stride : g.pace;
         // 먼 곳에서 합류한 뒤에는 한꺼번에 질주해 멈추지 않고 각자 보폭으로 행진한다.
         if (g.queued && !g.leaving && g.range >= COLUMN_TO) g.speed = Math.max(g.march, d / 3);
+        // 갓 뚫린 길로는 줄 끝에서 멈칫하지 않고 그대로 내달린다
+        if (this.rushing && g.queued && !g.leaving && g.range > ROAD_END) g.speed = Math.max(g.stride * 3.4, (g.range - COLUMN_TO) / 1.3);
         if (g.queued && !g.leaving && g.range < COLUMN_TO) {
           g.speed = Math.min(g.speed, g.stride * (.38 + .62 * clamp01((d - 12) / 35)));
         }
+        // 집을 무너뜨렸으니 볼일이 끝났다: 저마다 제 걸음으로 들판에 돌아간다
+        if (this.truce && g.leaving) g.speed = Math.min(g.speed, g.march);
         if (g.raider && d <= 12) g.speed = Math.max(g.stride, 8);
         g.speed *= walkFactor(g) * gait(g, d, dt, this.time, this.tune.clumsy);
         g.phase += dt * Math.max(0, Math.min(3.5, g.speed / 2 - 1));
@@ -1440,7 +1529,8 @@ export class YardVisitors {
         if (g.raider) {
           // 물러섰다가 뛰어들어 들이받는다(몸짓은 화면이 phase로 그린다)
           // 뒷줄은 자리가 날 때까지 약을 올린다
-          g.pose = (g.seat >= 0 && SEATS[g.seat].row) || (g.post >= 0 && this.posts[g.post].row) ? 'taunt' : 'bash';
+          g.pose = (g.seat >= 0 && SEATS[g.seat].row) || (g.post >= 0 && this.posts[g.post].row) || (g.seat < 0 && g.post < 0 && g.range < this.fenceLine - 1) ? 'taunt' : 'bash';
+          if (this.ignored && g.seat >= 0 && SEATS[g.seat].row) yaw += this.party(g);
           g.yaw += Math.atan2(Math.sin(yaw - g.yaw), Math.cos(yaw - g.yaw)) * (1 - Math.exp(-dt * 11));
           this.locate(g);
           continue;

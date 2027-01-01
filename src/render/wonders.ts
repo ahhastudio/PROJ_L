@@ -5,6 +5,7 @@ import { GAME_DATA } from '../sim/data';
 import type { WonderId } from '../sim/types';
 import { DragonView } from './dragon-view';
 import { NEST_SIZE } from './hill';
+import { Hoard, pile } from './hoard';
 import { DwarfCampView } from './dwarf-camp';
 import { worldTree } from './world-tree';
 import { box, cone, cyl, glowing, limb, part } from './models';
@@ -27,7 +28,7 @@ interface Piece { group: THREE.Group; prepare?: () => void; pose: (state: Wonder
 const ease = (k: number): number => 1 - (1 - k) ** 3;
 
 /** 용의 둥지: 땅에 깔린 보물 더미와 코 고는 'Z'. 용은 따로 그린다. */
-function dragonNest(): Piece & { tick: (t: number) => void } {
+function dragonNest(): Piece & { tick: (t: number, camera?: THREE.Camera) => void; ground: (wx: number, wy: number) => number } {
   const g = new THREE.Group();
   // 용은 평평한 땅의 보물 더미 위에 누워 잔다(dragon-view.ts가 그린다)
   const hoard = new THREE.Group();
@@ -41,7 +42,13 @@ function dragonNest(): Piece & { tick: (t: number) => void } {
     const a = i * 2.1 + .4, r = 120 + 85 * rnd(i, 31);
     heap.push(part(new THREE.OctahedronGeometry(9 + 6 * rnd(i, 32)), [0x2cd5ce, 0xc94275, 0x7a5be0][i % 3], { x: Math.sin(a) * r, y: 22, z: Math.cos(a) * r * .9, sy: 1.34, rz: rnd(i, 33) }));
   }
-  hoard.add(body(heap, 1.2));
+  // 둥근 더미는 밟는 높이를 재는 데에만 쓰고, 그리는 것은 자세히 새긴 보물이다
+  const faces = heap.flatMap(o => { const p = (o.index ? o.toNonIndexed() : o).getAttribute('position'); return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i)); });
+  const spot = WONDERS.find(w => w.id === 'dragon')!, high = pile(faces, spot);
+  // 고양이가 올라와 자기 좋은 큰 금화
+  const bed = new THREE.Vector3(-2390 - spot.x, 0, -1691.6 + spot.y).applyAxisAngle(new THREE.Vector3(0, 1, 0), -Math.atan2(-spot.x, spot.y)).divideScalar(spot.size);
+  const gold = new Hoard(faces, bed);
+  hoard.add(gold.root);
   // 코 고는 Z 셋
   const z = new THREE.Shape();
   ([[0, 0], [30, 0], [30, 7], [11, 7], [30, 30], [30, 37], [0, 37], [0, 30], [19, 30], [0, 7]] as const).forEach(([x, y], i) => { if (i) z.lineTo(x, y); else z.moveTo(x, y); });
@@ -52,12 +59,12 @@ function dragonNest(): Piece & { tick: (t: number) => void } {
     g.add(m);
     return m;
   });
-  const tick = (t: number): void => zs.forEach((m, i) => {
+  const tick = (t: number, camera?: THREE.Camera): void => { if (camera && hoard.visible) gold.update(t, camera); zs.forEach((m, i) => {
     const u = fract(t * 0.16 + i / 3);
     m.position.set(-60 + u * 120 + Math.sin(u * 9) * 12, 189 + u * 190, 150);
     m.scale.setScalar(Math.max(0.01, (0.6 + u * 1.5) * Math.min(1, (1 - u) * 5)));
     m.rotation.z = Math.sin(u * 7 + i) * 0.25;
-  });
+  }); };
   const pose = (state: WonderState, k: number): void => {
     zs.forEach((m) => { m.visible = state === 'idle'; });
     // 잡으면 보물도 챙겨 간다
@@ -66,7 +73,7 @@ function dragonNest(): Piece & { tick: (t: number) => void } {
     hoard.visible = taken < 1;
   };
   tick(0);
-  return { group: g, tick, pose };
+  return { group: g, tick, pose, ground: (wx, wy) => hoard.visible ? high(wx, wy) : 0 };
 }
 
 /** 거인의 뼈: 누운 거인. 해골은 집 쪽을 보고, 갈비뼈가 아치로 늘어서고, 녹슨 큰 칼이 꽂혀 있다. */
@@ -124,15 +131,7 @@ function giantBones(): Piece {
   ], 0.8));
   const lights = [-1, 1].map((s) => glowing(ball(3.6, 1), 0x8affd0, { x: -120 + s * 25, y: 70, z: 131 }));
   face.add(...lights);
-  // 꽂힌 큰 칼
-  const sword = body([
-    part(box(26, 190, 7), 0x9a8f86, { x: 150, y: 95, z: 132, rz: 0.16 }), part(box(5, 180, 9), 0xb9aea2, { x: 150, y: 98, z: 132, rz: 0.16 }),
-    part(box(96, 13, 15), 0x8a5a36, { x: 134, y: 194, z: 132, rz: 0.16 }), part(cyl(7, 7, 52, 8), 0x5e3c28, { x: 128.5, y: 226, z: 132, rz: 0.16 }),
-    ...Array.from({ length: 5 }, (_, i) => part(cyl(8, 8, 4, 8), bronze, { x: 132 - i * 1.5, y: 207 + i * 9, z: 132, rz: 0.16 })),
-    part(new THREE.OctahedronGeometry(16), verdigris, { x: 134, y: 194, z: 144, sy: 1.4 }),
-    part(ball(12, 1), 0xc89a3a, { x: 123.5, y: 256, z: 132 }),
-  ], 1);
-  g.add(sword);
+  // 꽂힌 대검은 고양이가 물고 가므로 giant-cat.ts가 그린다
   const burst = new Burst(g, 40, 0x8affd0, 5);
   return {
     group: g,
@@ -144,9 +143,6 @@ function giantBones(): Piece {
       const fall = state === 'fallen' ? k : 0;
       bones.position.y = -fall * fall * 110;
       face.position.y -= fall * fall * 70;
-      // 큰 칼이 뽑혀 빙글 돌며 하늘로 솟는다
-      sword.position.set(0, fall * fall * 900, 0);
-      sword.visible = state !== 'fallen' || k < 1;
       burst.show(state === 'idle' ? 1 : k, 60, 30, 120);
     },
   };
@@ -156,14 +152,17 @@ export class Wonders {
   private readonly pieces: Record<WonderId, Piece>;
   /** 자든 날든 용은 하나뿐이다 */
   readonly dragon: DragonView;
+  /** (동, 북)의 땅 높이(m): 용의 보물 더미. 그 밖은 0 */
+  readonly ground: (wx: number, wy: number) => number;
   /** 드워프 야영지 */
   readonly camp = new DwarfCampView();
-  private readonly tickNest: (t: number) => void;
+  private readonly tickNest: (t: number, camera?: THREE.Camera) => void;
   private readonly v = new THREE.Vector3();
 
   constructor(stage: Stage) {
     const nest = dragonNest();
     this.tickNest = nest.tick;
+    this.ground = nest.ground;
     this.dragon = new DragonView(stage);
     this.pieces = { tree: worldTree(), dwarf: { group: this.camp.group, pose: () => undefined }, dragon: nest, bones: giantBones() };
     for (const w of WONDERS) {
@@ -202,6 +201,6 @@ export class Wonders {
     // 땅으로 쏜 공격을 따라 줄기를 지나는 동안은 세계수를 그리지 않는다
     const { group } = this.pieces.tree, at = group.getWorldPosition(this.v), eye = camera.position;
     group.visible = eye.y - at.y > 420 || Math.hypot(eye.x - at.x, eye.z - at.z) > 330;
-    this.tickNest(t); this.dragon.update(t); this.camp.update(t, camera);
+    this.tickNest(t, camera); this.dragon.update(t); this.camp.update(t, camera);
   }
 }

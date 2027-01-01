@@ -17,7 +17,9 @@ import { populationCell, cellMonsters, landmarkMonster, normBearing, peacefulAt 
 import type { GameData, Monster, Projectile, ShotClass, SimEvent } from '../sim/types';
 import { ANIM_SECONDS, actorColor, createActor, type Actor } from './assets';
 import { fieldBillboard, titleStride } from './field-billboards';
-import { TITLE_ARMY_SCALE } from './title-trip';
+import { ARRIVE, TITLE_ARMY_SCALE } from './title-trip';
+/** 첫 화면에서는 집에서 이만큼(m) 안의 무리를 감춘다: 잠든 마당은 비어 있다 */
+const TITLE_YARD = 26;
 import { fieldBossKind } from './field-bosses';
 import { FieldFrustum } from './field-frustum';
 import { distantMonsterModel, farMonsterModel, monsterModel } from './monster-model';
@@ -25,7 +27,7 @@ import { crowdEyes, eyeCell } from './monster-eyes';
 import { monsterBuild, type MonsterBuild } from './monster-build';
 import type { MonsterLookup, StandSpot } from './effects';
 import { FlingBodies, FLING_COLORS } from './fling-bodies';
-import { RIDE_SPEED, ageGusts, flinchAt, flingKind, launchFling, newFlinch, passGap, type Blast, type FlingKind, type Wind } from '../fling';
+import { RIDE_SPEED, ageGusts, flinchAt, flingKind, launchFling, newFlinch, passGap, type Blast, type FlingKind, type RelicDye, type Wind } from '../fling';
 import { cellLoadRange } from './field-cells';
 import { simToWorld, type Stage } from './scene';
 import type { World } from './world';
@@ -212,7 +214,7 @@ export class MonsterView implements MonsterLookup {
   /** 쓰러진 자리의 표식. */
   onDefeat?: (wx: number, wy: number, height: number) => void;
   /** 날아가던 몸이 흩어지는 자리(size: 몸의 키 m). */
-  onScatter?: (wx: number, wy: number, height: number, color: number, kind: FlingKind, size: number) => void;
+  onScatter?: (wx: number, wy: number, height: number, color: number, kind: FlingKind | RelicDye, size: number) => void;
   /** 날아가던 몸이 땅에 부딪힌 자리. hit: 부딪힌 빠르기(m/s) */
   onThud?: (wx: number, wy: number, size: number, hit: number, heavy: boolean) => void;
   /** 직업의 기술이 노드로 자란 정도(0..1): 맞은 몸의 반응도 그만큼 커진다. */
@@ -261,7 +263,7 @@ export class MonsterView implements MonsterLookup {
   private specials: Rec[] = [];
   private visitors: Rec[] = [];
   private visitorSource: readonly Visitor[] = [];
-  private readonly emotes: VisitorEmotes;
+  readonly emotes: VisitorEmotes;
   private doneKey: string | null = null;
   private readonly runOnly = new Set<Rec>();
   /** 판 덮어쓰기: key → 이번 판 몬스터, 이벤트의 monsterId → key. */
@@ -309,7 +311,7 @@ export class MonsterView implements MonsterLookup {
     this.data = data;
     this.world = world ?? null;
     this.flung = new FlingBodies(stage);
-    this.flung.onGone = f => { if (f.half <= 0) this.onScatter?.(f.x, f.y, f.h, actorColor(f.type), f.kind, f.height); };
+    this.flung.onGone = f => { if (f.half <= 0) this.onScatter?.(f.x, f.y, f.h, actorColor(f.type), f.dye ?? f.kind, f.height); };
     this.flung.onThud = (f, hit) => { if (f.half <= 0) this.onThud?.(f.x, f.y, f.height, hit, f.heavy); };
   }
 
@@ -552,6 +554,11 @@ export class MonsterView implements MonsterLookup {
     }
     this.defeat(m, e.by, r);
   }
+
+  /** 유물 효과가 스친 자리의 몸을 물들인다 */
+  stain(wx: number, wy: number, r: number, dye: RelicDye): void { this.flung.stain(wx, wy, r, dye); }
+  /** 지금부터 쓰러지는 몸은 서리에 맞았다 */
+  set frosty(on: boolean) { this.flung.frosty = on; }
 
   private defeat(m: Monster, by: ShotClass | 'defense' | 'cat', r?: Rec, defense?: DefenseHit): void {
     const target = r?.visitor?.monster ?? m, hop = r?.visitor?.hop ?? 0;
@@ -1067,12 +1074,13 @@ export class MonsterView implements MonsterLookup {
       const big = (m.boss || m.blocksRoad ? 1 : this.lofty) * (!this.canFlatten(r, m) ? 1 : r.life ? Math.max(this.big, lifeSize(m.height)) : this.big);
       // 타이틀에서만 발걸음과 전진 거리를 같은 주기로 계산한다. 실제 개체의 자리는 바꾸지 않는다.
       let x = m.wx, y = m.wy, phase = 0;
+      if (titleTime !== undefined && r.visitor && x * x + y * y < TITLE_YARD * TITLE_YARD) return;
       const stride = titleTime !== undefined && this.canFlatten(r, m) ? titleStride(r.type) : 0;
       if (stride && titleTime !== undefined) {
         const seed = Math.sin(x * 5.1 + y * 6.73);
-        const cycles = titleTime * (1.65 - .31 * stride + .12 * seed);
-        // 집 앞에서 표시 배율이 줄어도 이미 걸어온 거리는 줄이지 않는다.
-        const remaining = Math.max(0, 1 - cycles * stride * TITLE_ARMY_SCALE / Math.max(1, Math.hypot(x, y)));
+        const pace = 1.65 - .31 * stride + .12 * seed, cycles = Math.min(titleTime, ARRIVE) * pace;
+        // 도착하는 순간 저마다 제자리에 서도록 남은 걸음만큼 뒤에서 걸어온다.
+        const remaining = 1 + Math.max(0, ARRIVE - titleTime) * pace * stride * TITLE_ARMY_SCALE / Math.max(1, Math.hypot(x, y));
         x *= remaining;
         y *= remaining;
         phase = cycles + .5 + .5 * seed;

@@ -28,17 +28,17 @@
 .shelf-side { flex:0 0 clamp(270px,25vw,370px); margin:14px 0 max(18px,env(safe-area-inset-bottom)); }
 .shelf-side h2 { font-size:20px; }
 .shelf-totals { display:grid; align-content:start; gap:10px; margin-top:10px; }
-.shelf-pop { position:absolute; z-index:3; width:min(320px,calc(100% - 15px)); overflow-y:auto; padding:14px; }
-.shelf-pop h2 { margin:0; font-size:19px; line-height:1.1; font-weight:900; } .shelf-pop p { margin:0; font-weight:600; font-size:14px; line-height:1.4; }
+.shelf-detail { display:block; text-align:center; }
+.shelf-detail h2 { margin:0; font-size:20px; line-height:1.1; font-weight:900; } .shelf-detail p { margin:0; font-weight:600; font-size:14px; line-height:1.4; }
+.shelf-detail .shelf-miss { margin-top:8px; font-weight:800; font-size:13.5px; color:#b8431f; }
 .shelf-tier { display:inline-block; margin:8px 0 10px; padding:3px 9px; border:2.5px solid var(--ink); border-radius:6px; background:var(--t); font-size:13px; line-height:1.15; font-weight:800; }
-.shelf-pop .shelf-desc { font-weight:800; font-size:16px; }
+.shelf-detail .shelf-desc { font-weight:800; font-size:16px; }
 .shelf-active { display:block; margin:7px 0; color:var(--q-green); font-size:13px; font-weight:800; }
-.shelf-pop .shelf-lore { font:italic 14px/1.45 Georgia,serif; margin-top:9px; }
-.shelf-pop .shelf-hint { margin-top:9px; color:#49546e; }
+.shelf-detail .shelf-lore { font:italic 14px/1.45 Georgia,serif; margin-top:9px; }
+.shelf-detail .shelf-hint { margin-top:9px; color:#49546e; }
 .q-page .shelf-show { flex:none; margin:8px 0 6px; }
 @media (max-width:900px),(max-height:560px) {
   .shelf-side { flex-basis:252px; margin:8px 0 10px; }
-  .shelf-pop { padding:10px; }
 }
 @media (max-height:560px) {
   .shelf-wall { padding-top:7px; }

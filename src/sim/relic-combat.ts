@@ -78,6 +78,8 @@ export class RelicCombat {
   private knightWait = 0;
   private readonly frostShots = new WeakSet<Projectile>();
   private readonly frozen = new Set<Monster>();
+  /** 지금 얼어 있는 몬스터들 */
+  get iced(): ReadonlySet<Monster> { return this.frozen; }
   constructor(private readonly raid?: Monster[]) {}
 
   get waitingEcho(): boolean { return this.echoes.length > 0; }

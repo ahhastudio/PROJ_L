@@ -117,7 +117,7 @@ it('음량이 없던 옵션과 음소거를 유지하며 범위를 벗어난 값
   let data = '{"mouse":0.6,"shake":0}';
   const kv = { getItem: () => data, setItem: (_: string, v: string) => { data = v; }, removeItem: vi.fn() };
   const options = loadOptions(kv);
-  expect(options).toEqual({ language: 'en', houseSkin: 'original', mouse: .6, shake: 0, volume: .7, music: .7, ambience: .7, uiVolume: .7 });
+  expect(options).toEqual({ language: 'en', houseSkin: 'original', mouse: .6, shake: 0, volume: .7, music: .7, ambience: .7, uiVolume: .7, skipScenes: false });
   saveOptions(kv, { ...options, volume: 0, language: 'zh-CN' });
   expect(loadOptions(kv).language).toBe('zh-CN');
   expect(loadOptions(kv).volume).toBe(0);
@@ -175,6 +175,23 @@ it('3인 컷인은 동료 둘의 돌진음을 좌우로 나누고 중앙에서 �
   expect(out.play.mock.calls[2][3]).toBeGreaterThan(0);
   director.cut(3, .79);
   expect(cues().at(-1)).toBe('roar');
+});
+
+it('끝까지 모은 한 발은 여러 소리를 겹치고, 사람이 많을수록 두껍다', () => {
+  const { director, out } = setup(), layers: [number, string, number][] = [];
+  Object.assign(out, { layer: (after: number, key: string, volume: number) => layers.push([after, key, volume]), duck: vi.fn() });
+  const take = () => layers.splice(0).map(l => l[1]);
+  director.blow('sword');
+  expect(take()).toEqual(['sword', 'blast', 'rush']);
+  director.blow('union', ['sword', 'archer', 'mage']);
+  expect(take()).toEqual(['trio', 'sword', 'archer', 'mage', 'blast', 'castle', 'pack']);
+  director.frame(0, 400, false);
+  const crowd = out.sustain.mock.calls.at(-1)![1];
+  director.frame(0, 0, false);
+  director.land(3);
+  expect(take()).toEqual(['finale', 'blast', 'castle']);
+  director.frame(0, 400, false);
+  expect(crowd).toBeGreaterThan(out.sustain.mock.calls.at(-1)![1] * 2);
 });
 
 it('유물은 처음 알릴 때 한 번만 울리고, 함께 찾으면 가장 귀한 소리만 낸다', () => {

@@ -4,7 +4,9 @@ import { bindAria, bindText, tr } from '../i18n';
 import './codex.css';
 import './quilt.css';
 import './shelf.css';
+import { hasPhoto } from '../sim/relic-photos';
 import { ownedRelics, relicOwned } from '../sim/relics';
+import { photoCard } from './photo';
 import type { GameData, Progress, RelicDef, RelicRarity } from '../sim/types';
 
 export interface CodexEntry { def: RelicDef; owned: boolean }
@@ -123,8 +125,9 @@ export class Codex {
   private readonly count: HTMLElement;
   private readonly wall: HTMLElement;
   private readonly totals: HTMLElement;
-  /** 고른 유물의 위나 아래에 뜨는 설명 */
-  private readonly pop: HTMLElement;
+  private readonly heading: HTMLElement;
+  /** 오른쪽 천에 고른 유물을 보이는 중. 아니면 선반 전체의 합계를 보인다 */
+  private told = false;
   private readonly next: HTMLButtonElement;
   private readonly chips: HTMLButtonElement[];
   private readonly things = new Map<string, HTMLButtonElement>();
@@ -160,14 +163,11 @@ export class Codex {
     this.next.type = 'button';
     this.next.addEventListener('click', () => this.showRecent());
     this.wall = el('div', 'shelf-rows', left);
-    this.pop = el('div', 'shelf-pop q-cloth', left);
-    this.pop.hidden = true;
-    // 유물이 아닌 곳을 누르면 설명을 접는다
-    left.addEventListener('click', e => { if (!(e.target as Element).closest('button')) this.pop.hidden = true; });
-    this.wall.addEventListener('scroll', () => this.placePop());
-    new ResizeObserver(() => this.placePop()).observe(left);
+    // 유물이 아닌 곳을 누르면 합계로 돌아간다
+    left.addEventListener('click', e => { if (this.told && !(e.target as Element).closest('button')) this.showTotals(); });
     const side = el('aside', 'shelf-side q-cloth q-side', body);
-    bindText(el('h2', '', side), 'Everything on the shelf');
+    this.heading = el('h2', '', side);
+    bindText(this.heading, 'Everything on the shelf');
     this.totals = el('div', 'q-scroll shelf-totals', side);
     this.el.addEventListener('cancel', (e) => { e.preventDefault(); this.onDismiss(); });
     this.el.addEventListener('keydown', e => this.arrow(e));
@@ -181,19 +181,21 @@ export class Codex {
     this.progress = p;
     this.filter = 'all';
     this.entries = codexEntries(p, this.data);
-    this.count.textContent = tr('{0} of {1} found', this.entries.filter((e) => e.owned).length, this.entries.length);
+    this.count.textContent = tr('{0} of {1} found', this.entries.filter((e) => e.owned).length, this.entries.length)
+      + '  ·  ' + tr('Photos {0}/{1}', this.entries.filter(e => hasPhoto(e.def, p)).length, this.entries.length);
     this.build();
-    this.showTotals();
     this.el.showModal();
     const fresh = latestUnread(p);
     this.showRecent();
-    if (!fresh) this.pop.hidden = true;      // 새 유물이 없으면 선반을 가리지 않고 연다
+    if (!fresh) this.showTotals();      // 새 유물이 없으면 합계부터 보인다
   }
 
   close(): void { this.el.close(); }
 
   /** 스킬창의 영웅 스탯과 같은 카드(tree.css)로 합계를 늘어놓는다. */
   private showTotals(): void {
+    this.told = this.heading.hidden = false;
+    this.totals.classList.remove('shelf-detail');
     this.totals.replaceChildren();
     for (const { title, rows } of shelfTotals(this.progress!, this.data)) {
       const card = el('section', 'tree-card', this.totals);
@@ -202,21 +204,6 @@ export class Codex {
       for (const [label, value] of rows) { el('dt', '', list, label); el('dd', 'q-num', list).textContent = value; }
     }
     this.totals.scrollTop = 0;
-  }
-
-  /** 설명은 고른 유물의 위나 아래(넓은 쪽)에 붙어, 같은 선반의 이웃 유물을 가리지 않는다. */
-  private placePop(): void {
-    const thing = this.things.get(this.picked);
-    if (this.pop.hidden || !thing) return;
-    const box = this.pop.parentElement!.getBoundingClientRect(), wall = this.wall.getBoundingClientRect(), shelf = thing.parentElement!.getBoundingClientRect();
-    const top = wall.top - box.top, bottom = box.height - 8, below = shelf.bottom - box.top + 12;
-    const above = shelf.top - box.top + thing.offsetTop - thing.offsetHeight * .12 - 12;      // 고른 유물은 위로 떠올라 커진다
-    const up = above - top > bottom - below;
-    this.pop.style.maxHeight = Math.max(120, up ? above - top : bottom - below) + 'px';
-    const w = this.pop.offsetWidth, h = this.pop.offsetHeight;
-    const x = shelf.left - box.left + thing.offsetLeft + thing.offsetWidth / 2 - w / 2, y = up ? above - h : below;
-    this.pop.style.left = Math.round(Math.max(6, Math.min(box.width - w - 9, x))) + 'px';
-    this.pop.style.top = Math.round(Math.max(top, Math.min(bottom - h, y))) + 'px';
   }
 
   private build(): void {
@@ -231,6 +218,7 @@ export class Codex {
         b.type = 'button';
         b.dataset.id = def.id;
         b.setAttribute('aria-label', tr(owned ? def.name : 'Unknown relic'));
+        if (owned) b.append(photoCard(def, hasPhoto(def, this.progress!), 'thing-photo'));
         relicIcon(def, b);
         if (owned && !this.progress!.codexRead!.includes(def.id)) { b.classList.add('unread'); el('span', 'thing-new', b, 'NEW'); }
         b.addEventListener('click', () => this.pick(def.id));
@@ -297,25 +285,32 @@ export class Codex {
     thing.classList.remove('unread');
     thing.querySelector('.thing-new')?.remove();
     this.mark();
-    this.pop.replaceChildren();
-    this.pop.scrollTop = 0;
-    el('h2', '', this.pop, owned ? def.name : '???');
-    el('span', `shelf-tier shelf-${def.rarity}`, this.pop, RARITY_NAME[def.rarity]);
+    this.detail();
+  }
+
+  /** 오른쪽 천: 고른 유물의 옛 사진과 설명. 사진을 아직 안 주웠으면 실루엣만, 유물이 없으면 유물의 그림자만 보인다. */
+  private detail(): void {
+    const { def, owned } = this.entries.find(e => e.def.id === this.picked)!, lit = hasPhoto(def, this.progress!), box = this.totals;
+    this.told = true;
+    this.heading.hidden = true;
+    box.replaceChildren();
+    box.classList.add('shelf-detail');
+    if (owned) box.append(photoCard(def, lit, 'shelf-photo'));
+    else relicIcon(def, el('div', 'shelf-shade', box));
+    el('h2', '', box, owned ? def.name : '???');
+    el('span', `shelf-tier shelf-${def.rarity}`, box, RARITY_NAME[def.rarity]);
     if (owned) {
-      el('p', 'shelf-desc', this.pop, def.desc);
-      el('small', 'shelf-active', this.pop, '✓  Always active');
-      if (def.lore) el('p', 'shelf-lore', this.pop, def.lore);
+      el('p', 'shelf-desc', box, def.desc);
+      if (!lit) el('p', 'shelf-miss', box, 'Its photo is still lying out there. Maybe the cat can find it.');
+      else if (def.lore) el('p', 'shelf-lore', box, def.lore);
     }
-    el('p', 'shelf-hint', this.pop, def.hint);
-    if (!owned) {
-      el('small', 'shelf-active', this.pop, 'Manual full charge or team attack required.');
-      if (this.onMap(def)) {
-        const b = el('button', 'q-big shelf-show', this.pop, 'Show on map');
-        b.type = 'button';
-        b.addEventListener('click', () => this.onShow(def));
-      }
+    if (!lit) el('p', 'shelf-hint', box, def.hint);
+    if (!owned) el('small', 'shelf-active', box, 'Manual full charge or team attack required.');
+    if (!lit && this.onMap(def)) {
+      const b = el('button', 'q-big shelf-show', box, 'Show on map');
+      b.type = 'button';
+      b.addEventListener('click', () => this.onShow(def));
     }
-    this.pop.hidden = false;
-    this.placePop();
+    box.scrollTop = 0;
   }
 }
