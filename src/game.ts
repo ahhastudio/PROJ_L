@@ -114,9 +114,6 @@ import { loadOptions, saveOptions } from './options';
 import { availableHouse, houseGoals, type HouseGoals } from './sim/house-styles';
 import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
 import { Disco } from './render/disco';
-import { FieldPhotos } from './render/field-photos';
-import { pickPhotos } from './sim/relic-photos';
-import { PhotoPop } from './ui/photo';
 import { CAT_TREES, YardCat } from './render/yard-cat';
 import { GiantCat, STIR, WAKE_SECONDS } from './render/giant-cat';
 import { wakesCat } from './sim/giant-cat';
@@ -490,9 +487,7 @@ export class Game {
   private readonly worldMap: WorldMap;
   private readonly codex: Codex;
   private readonly yardCat: YardCat;
-  private readonly photos: FieldPhotos;
   private disco?: Disco;
-  private photoPop?: PhotoPop;
   private readonly giantCat: GiantCat;
   private readonly yardDwarves: YardDwarves;
   private readonly catDash: CatDashView;
@@ -707,7 +702,6 @@ export class Game {
 
     this.stage = new Stage(canvas);
     this.yardCat = new YardCat(this.stage.origin);
-    this.photos = new FieldPhotos(this.stage.origin, this.data);
     this.yardCat.barred = (wx, wy) => catBarred(wx, wy, this.data);
     this.yardCat.ground = (wx, wy) => this.world.wonders.ground(wx, wy);
     this.yardCat.onBound = down => { if (down) { this.rig.shake(.12); this.audio.play('stone', .14, .7); } else this.audio.play('catPounce', .3); };
@@ -1268,15 +1262,7 @@ export class Game {
       const now = this.yardCat.spot;
       this.catFooting(now.wx, now.wy, dt);
       if (this.fog.revealSegment(paw.wx, paw.wy, now.wx, now.wy, SHOT_REVEAL)) this.progress.fog = this.fog.encode();
-      const found = pickPhotos(this.progress, this.data, now.wx, now.wy);
-      if (found.length) {
-        this.save();
-        for (const r of found) { this.photos.take(r); (this.photoPop ??= new PhotoPop(this.uiRoot)).add(r); }
-        this.audio.play('catMeow', .5);
-        this.sounds.relics(found);
-      }
     }
-    this.photos.update(dt, this.progress, this.rig.focusX, this.rig.focusY, this.onCat ? this.yardCat.body?.head : undefined, this.stage.camera);
     const hurt = this.progress.cleanup.remaining > 0 || this.siege.house < .995 || this.siege.fence < .995;
     if (this.yardDwarves.update(this.progress, this.flow.mode !== 'raid' && !this.cinema.onStage, this.flow.mode === 'yard', hurt, this.options.houseSkin, dt)) {
       this.progress.miner = true;
@@ -4940,7 +4926,6 @@ export class Game {
     delete this.progress.codexSeen;
     delete this.progress.codexRead;
     delete this.progress.codexOrder;
-    delete this.progress.photos;
     this.sounds.forgetRelics();
     this.clearLock();
     Object.assign(this.progress, fresh);

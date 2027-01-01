@@ -33,8 +33,6 @@ const SCENES: Record<string, Scene> = {
     levels: { ...PARTY, item_pillow: 3, item_fan: 3 }, best: 900, roads: [-1.1, 1.1, 0], raidIn: 25 },
   late: { name: '후반 빅레이드', about: '열 수 있는 길이 모두 열린 상태입니다. 멀리서 모여들다가 25초 뒤 사방에서 한꺼번에 덮칩니다.', tip: '위에서 보는 중 · 휠을 굴리면 뒤에서 보기 · 남쪽은 인간 왕국이라 오지 않습니다',
     levels: { ...PARTY, sword_root: 10, sword_edge: 8, archer_power: 8, mage_power: 8, house_wall2: 5, house_spikes: 5, item_pillow: 5, item_clock: 5, item_fan: 5, item_sprinkler: 3 }, best: 4200, roads: AROUND, reach: [900, 1600, 2600, 4200], raidIn: 27, top: true, run: true, warm: 60 },
-  photo: { name: '고양이로 사진 줍기', about: '이미 얻은 유물의 옛 사진을 고양이로 주우러 갑니다.', tip: '5로 고양이 고르기 · 빛기둥 쪽으로 걸어가면 물어요 · C로 유물창 · T로 스킬창',
-    levels: PARTY, best: 900, ready: (p) => { p.cat = { skin: 'ginger', since: 0 }; p.wondersDone.push('bones'); p.landmarksDone.push(...GAME_DATA.relics.filter((r) => r.source.kind === 'landmark').slice(0, 9).map((r) => r.source.id)); } },
   dance: { name: '춤추는 마당', about: '울타리가 뚫린 채로 한참 내버려 둔 집입니다. 공격하면 바로 그치고, 집이 무너지면 모두 돌아갑니다.', tip: '가만히 두면 춤추고, 공격하면 그칩니다.',
     levels: { sword_root: 3, house_wall: 10 }, best: 900, roads: [-1.1, 1.1, 0], warm: 150, top: true, run: true, idle: true },
   full: { name: '처음부터 하기', about: '타이틀 화면부터 평소처럼 플레이합니다.', tip: '' },

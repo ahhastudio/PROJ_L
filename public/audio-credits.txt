@@ -1,7 +1,6 @@
 Slay From Home  /  One more turn in bed
 
-Everything you hear was recorded: the music is played on recordings of acoustic instruments, and the
-sound effects are edited from recordings of real things. Nothing is synthesized or generated.
+The music is played on recordings of acoustic instruments. The sound effects come from free sound packs and recordings.
 
 MUSIC
 
@@ -13,7 +12,21 @@ Original score, performed with these recorded instruments (all CC0 1.0):
 
 Halls and rooms: Voxengo impulse responses, https://www.voxengo.com/impulses/
 
-SOUND EFFECTS AND AMBIENCE
+SOUND EFFECTS
+
+Most effects are finished sounds from these packs, all released under CC0 1.0, trimmed and levelled for the game:
+  "150 Combat Sound Effects", untamedpixels (Kenney, CoMiGo, Kronbits, lentikula). https://opengameart.org/content/150-combat-sound-effects
+  "Kitten Mew". https://opengameart.org/content/kitten-mew
+  "Meow". https://opengameart.org/content/meow
+  "Cat Purr & Meow", Kerzoven. https://opengameart.org/content/cat-purr-meow
+  "85 Short music jingles", "50 RPG sound effects", "Interface Sounds", "Sci-Fi Sounds", Kenney. https://kenney.nl
+  "80 CC0 RPG SFX", "100 CC0 SFX", "100 CC0 metal and wood SFX", rubberduck. https://opengameart.org/users/rubberduck
+  "RPG Sound Pack", artisticdude. https://opengameart.org/content/rpg-sound-pack
+  "Battle Sound Effects", artisticdude, used under CC0. https://opengameart.org/content/battle-sound-effects
+  "Magic Spell SFX". https://opengameart.org/content/magic-spell-sfx
+  "Level up, power up, Coin get (13 Sounds)". https://opengameart.org/content/level-up-power-up-coin-get-13-sounds
+
+AMBIENCE, LOOPS, ENDING AND BEES
 
 The recordings below were cut, layered, filtered and changed in speed and level for the game.
 

@@ -486,8 +486,6 @@ export interface Progress {
   codexSeen?: number;
   codexRead?: string[];
   codexOrder?: string[];
-  /** 고양이가 주운 유물 사진 */
-  photos?: string[];
   raidsCleared: number; raidPending: boolean;
   /** 직전 시간제 습격 이후 마당과 공격 비행에서 흐른 초 */
   raidElapsed: number;
