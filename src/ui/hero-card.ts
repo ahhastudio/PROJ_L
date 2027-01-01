@@ -4,6 +4,10 @@ import { tr } from '../i18n';
 import type { ClassId } from '../sim/types';
 
 const COLOR: Record<ClassId, string> = { sword: '#e23b30', archer: '#46a552', mage: '#7a55cf', priest: '#ffc93a' };
+// 원화의 눈높이와 가로 중심(마법사는 찻잔 쪽으로 조금 이동). 낮은 카드에서도 얼굴 높이를 맞춘다.
+const EYES: Record<ClassId, [number, number]> = {
+  sword: [.65, .29], archer: [.41, .245], mage: [.415, .27], priest: [.61, .28],
+};
 const INK = '#1d1420', SETTLE = .8;
 const cl = (t: number): number => Math.min(1, Math.max(0, t));
 const out = (t: number): number => 1 - (1 - cl(t)) ** 3;
@@ -68,10 +72,13 @@ export class HeroCard {
       const i = picture(who), p = plate(12, -14, dx);
       g.save(); g.clip(p);
       if (i.complete && i.naturalWidth) {
-        const s = Math.max(w / i.naturalWidth, (h + 16) / i.naturalHeight), iw = i.naturalWidth * s, ih = i.naturalHeight * s;
-        const z = 1.035 + (this.still.matches ? 0 : .012 * Math.sin(clock() * 1.1)) + .05 * glow, my = .36 * ih;
-        g.translate(w / 2 + dx, my); g.scale(z, z); g.drawImage(i, -iw / 2, -my - .015 * ih, iw, ih);
-        g.setTransform(d, 0, 0, d, 0, 0);
+        const [ex, ey] = EYES[who];
+        const z = 1.19 + (this.still.matches ? 0 : .012 * Math.sin(clock() * 1.1)) + .05 * glow;
+        const scale = Math.max(w * z / i.naturalWidth, (h + 16) / i.naturalHeight);
+        const iw = i.naturalWidth * scale, ih = i.naturalHeight * scale;
+        const x = Math.max(w - iw, Math.min(0, w * .5 - iw * ex));
+        const y = Math.max(h + 16 - ih, Math.min(0, h * .375 - ih * ey));
+        g.drawImage(i, x + dx, y, iw, ih);
         if (!lit) { g.globalCompositeOperation = 'multiply'; g.fillStyle = '#2b3350'; g.fillRect(0, 0, w, h + 40); g.globalCompositeOperation = 'source-over'; }
         if (glow) { g.fillStyle = `rgba(255,255,255,${.4 * glow})`; g.fillRect(0, 0, w, h + 40); }
       }

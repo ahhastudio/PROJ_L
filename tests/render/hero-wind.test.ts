@@ -50,9 +50,13 @@ describe('합동기의 바람', () => {
     // 단발의 앞쪽(이마·볼)과 윗머리
     for (const cls of ['archer', 'priest'] as const) expect(heavy(geo(cls, 'Hair'), (p) => p.y > 1.65 && p.y < 1.9)).toBeLessThan(.6);
     expect(heavy(geo('archer', 'Hair'), (p) => p.z > .3 && p.y < 1.9)).toBe(0);
-    // 마법사: 입을 덮은 콧수염 가운데와 수염 뿌리는 멈춰 있고 수염 끝과 모자 꼬리가 움직인다
-    expect(heavy(geo('mage', 'Hair'), (p) => p.y > 1.2 && Math.abs(p.x) < .1)).toBe(0);
-    expect(heavy(geo('mage', 'Hair'), (p) => p.y < .85)).toBeGreaterThan(.8);
+    // 마법사: 입과 턱 앞은 비어 있고, 뒷머리와 모자 꼬리가 움직인다
+    const hair = geo('mage', 'Hair'), pos = hair.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) < 1.5 && pos.getZ(i) > .25) expect(Math.abs(pos.getX(i))).toBeGreaterThan(.28);
+    }
+    expect(heavy(hair, p => p.y > 1.6)).toBe(0);
+    expect(heavy(hair, p => p.y < .85 && p.z < 0)).toBeGreaterThan(.8);
     expect(heavy(geo('mage', 'PropA'), (p) => p.x < .1)).toBeLessThan(.05);
     expect(heavy(geo('mage', 'PropA'), (p) => p.x > .45 && p.y < 1.7)).toBeGreaterThan(.8);
     // 윗단만 들리고 어깨는 그대로

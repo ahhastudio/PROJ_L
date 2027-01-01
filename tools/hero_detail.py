@@ -383,21 +383,8 @@ def hairstyle(b, sk, name):
 
     elif name == 'mage':
         colors = ('4f6fd0', 'fff6e0')
+        # Keep the two short tufts under each side of the original nightcap.
         for sg in (-1, 1):
-            b.ball((0.276 * sg, -0.284, 1.26), (0.223, 0.228, 0.146), HEAD, hair, 18)
-            b.pipe(
-                [
-                    (0, -0.51, 1.419),
-                    (0.098 * sg, -0.534, 1.406),
-                    (0.19 * sg, -0.517, 1.37),
-                    (0.266 * sg, -0.474, 1.378),
-                    (0.294 * sg, -0.45, 1.414),
-                ],
-                [0.043, 0.06, 0.049, 0.03, 0.007],
-                HEAD,
-                hair,
-                12,
-            )
             for i in range(2):
                 y = -0.08 + 0.18 * i
                 b.pipe(
@@ -406,21 +393,39 @@ def hairstyle(b, sk, name):
                     HEAD,
                     hair,
                 )
-        b.ball((0, -0.38, 1.185), (0.341, 0.21, 0.205), HEAD, hair, 22)
-        soft_pipe(
-            b,
-            [
-                (0, -0.4, 1.15),
-                (0.01, -0.45, 1.02),
-                (0.059, -0.497, 0.88),
-                (0.137, -0.514, 0.836),
-                (0.202, -0.522, 0.873),
-                (0.215, -0.52, 0.926),
-            ],
-            [0.181, 0.165, 0.109, 0.068, 0.039, 0.009],
-            hair,
-            16,
-        )
+            # A tapered lock in front of the ear, curling back past the cheek.
+            soft_pipe(
+                b,
+                [(sg * x, y, z) for x, y, z in (
+                    (0.37, -0.18, 1.83), (0.447, -0.19, 1.66), (0.488, -0.17, 1.49),
+                    (0.474, -0.145, 1.32), (0.445, -0.125, 1.19), (0.496, -0.10, 1.09),
+                    (0.55, -0.038, 1.055),
+                )],
+                [0.058, 0.086, 0.082, 0.075, 0.054, 0.033, 0.003],
+                hair,
+                12,
+            )
+
+        # Overlapping ribbons follow the skull, then fall behind the shoulders.
+        # The outside locks are shorter so the arms can swing freely.
+        for i in range(-4, 5):
+            t = i * 0.355
+            x, y = sin(t), cos(t)
+            tip = 0.71 + 0.016 * i * i + 0.032 * (i % 2)
+            rows = []
+            for z, rx, ry, back, width, depth in (
+                (1.85, 0.36, 0.36, 0.0, 0.095, 0.045),
+                (1.73, 0.434, 0.43, 0.0, 0.115, 0.077),
+                (1.54, 0.485, 0.48, 0.0, 0.118, 0.085),
+                (1.32, 0.492, 0.465, 0.05, 0.119, 0.089),
+                (1.14, 0.462, 0.395, 0.16, 0.118, 0.083),
+                ((1.12 + tip) / 2, 0.405, 0.294, 0.28, 0.109, 0.07),
+                (tip + 0.05, 0.409, 0.256, 0.355, 0.061, 0.048),
+                (tip, 0.435, 0.22, 0.44, 0.006, 0.006),
+            ):
+                rows.append(((rx * x, back + ry * y, z), (width * y, -width * x, 0),
+                             (depth * x, depth * y, 0), HEAD))
+            b.loft(rows, lambda _: hair, N=12)
         b.grid(
             [
                 ring(48, lambda t, i: sk.at(z, t, q))

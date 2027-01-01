@@ -1,4 +1,4 @@
-// 합동기의 기운이 용사를 아래에서 밀어 올리는 바람: 머리카락·모자 꼬리·수염 끝·옷자락만 뿌리를 축으로 휘어 오르며 떨린다.
+// 합동기의 기운이 용사를 아래에서 밀어 올리는 바람: 머리카락·모자 꼬리·옷자락만 뿌리를 축으로 휘어 오르며 떨린다.
 // 꼭짓점마다 축점·무게·들리는 회전을 형상에 한 번 새겨 두고(bakeWind), 배우마다 제 유니폼(setWind) 하나로 본체와 외곽선을 똑같이 돌린다.
 // 얼굴·피부에는 새기지 않는다. 바람이 0이면 셰이더가 아무것도 하지 않아 평소 화면은 그대로다.
 import * as THREE from 'three';
@@ -81,12 +81,9 @@ function hairRule(cls: ClassId, ps: readonly V3[], box: THREE.Box3): Rule | null
     if (ps.length > 300) return bob(1.6, 1.3);
     return ps.length > 100 ? skirt(1.75, 1.3, .3, .06) : strand(ps, .4, .12);
   }
-  // 마법사: 모자 솔기는 그대로 두고, 입을 덮은 수염은 턱 아래부터만 앞으로 들린다
-  if (box.min.y > 1.9) return null;
-  if (mid.y > 1.6) return strand(ps, .75, .2, v(0, mid.y, mid.z));
-  if (mid.y > 1.36) return knob(v(0, 1.4, .5), .05, (p) => ss(.1, .3, Math.abs(p.x)), v(0, 0, Math.sign(mid.x) * .26));
-  const side = Math.abs(mid.x) > .15 ? Math.sign(mid.x) : 0;
-  return side ? knob(v(side * .2, 1.38, .3), .05, (p) => ss(.24, .5, Math.abs(p.x)) * ss(1.4, 1.2, p.y), v(0, 0, side * .32)) : knob(v(0, 1.2, .34), .22, (p) => ss(1.2, .77, p.y), v(-.48, 0, 0));
+  // 마법사: 모자 솔기와 짧은 옆머리는 고정하고, 어깨 옆과 등 뒤의 긴 머리만 든다.
+  if (box.min.y > 1.55) return null;
+  return skirt(1.56, box.min.y + .04, .38, .09);
 }
 /** 단발의 뒤·옆 끝. 이마와 볼에 닿는 앞쪽은 그대로 둔다. */
 const bob = (top: number, low: number): Rule => skirt(top, low, .34, .07, (p) => ss(.3, .02, p.z));

@@ -136,7 +136,7 @@ export function battleFace(sheet: THREE.Texture, cls: ClassId, pose: BattlePose,
 
   // ── 입 ──
   c.save(); c.translate(256, look.mouth + j(1.4)); c.scale(look.jaw, look.jaw);
-  // 마법사는 입을 벌리면 수염이 망가지므로, 외칠 때도 눈만 부릅뜨고 이를 악문다
+  // 마법사는 외칠 때도 눈만 부릅뜨고 이를 악문다
   const shout = pose === 'roar' ? SHOUT[cls] : undefined;
   if (shout) {
     // 장마다 턱이 조금씩 더 벌어졌다 다물린다. 윗입술은 제자리에 있다

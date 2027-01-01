@@ -1,12 +1,12 @@
 // Animated expression layer in the 256px coordinates of each resting portrait.
-// The sockets follow the tilt of the original head. Keep the goggles, moustache,
+// The sockets follow the tilt of the original head. Keep the goggles, curls,
 // bandage, nose, rollers and stubble clear of the moving features.
 import type { ClassId } from '../sim/types';
 
 type G = CanvasRenderingContext2D;
 type Point = [number, number];
 interface Features {
-  eyes: [Point, Point]; radius: number; brow: string; mouth?: Point;
+  eyes: [Point, Point]; radius: number; brow: string; mouth: Point;
   browMask?: string;
 }
 
@@ -14,8 +14,8 @@ const FACE: Record<ClassId, Features> = {
   sword: { eyes: [[95,140],[157,133]], radius: 17, brow: '#6d4025', mouth: [130,170],
     browMask: 'M72 116Q97 101 113 103L117 114 111 123 73 128Z M131 101Q152 96 181 102L186 118 131 117Z' },
   archer: { eyes: [[96,141],[157,134]], radius: 17.5, brow: '#954227', mouth: [130,170] },
-  mage: { eyes: [[96,137],[155,131]], radius: 15, brow: '#dbd7e0',
-    browMask: 'M74 109L114 97 119 110 116 122 74 123Z M129 97Q147 93 180 99L180 114 130 111Z' },
+  mage: { eyes: [[97,138],[155,132]], radius: 15, brow: '#dbd7e0', mouth: [130,166],
+    browMask: 'M69 106Q92 93 115 93L118 109 74 122Z M128 90Q151 88 179 96L175 112 128 105Z' },
   priest: { eyes: [[89,149],[157,140]], radius: 16.5, brow: '#37222b', mouth: [129,178],
     browMask: 'M66 127Q92 110 108 114L112 127 67 136Z M128 107Q147 104 177 110L183 123 127 124Z' },
 };
@@ -111,7 +111,7 @@ export function exertion(g: G, id: ClassId, flush: HTMLImageElement, heat: numbe
     oval(g,x,y,f.radius+4.5,f.radius+3.8,skin);
     if (id === 'archer') oval(g,x+(x<125?-17:17),y+1,13,9,skin);
   }
-  if (f.mouth) oval(g,...f.mouth,16,7,skin);
+  oval(g,...f.mouth,16,7,skin);
   g.globalCompositeOperation = 'source-atop';
   g.fillStyle = `rgba(236,55,34,${tint*.91})`; g.fillRect(0,0,256,256);
   g.globalCompositeOperation = 'destination-over';
@@ -137,16 +137,15 @@ export function exertion(g: G, id: ClassId, flush: HTMLImageElement, heat: numbe
     g.restore();
     eye(g,id,side,heat,push,pinch);
   }
-  if (f.mouth) lips(g,f.mouth,strain,push,puff);
+  lips(g,f.mouth,strain,push,puff);
   const [[lx,ly],[rx,ry]] = f.eyes;
   sweat(g,rx+32,ry-5+9*puff,Math.min(1.2, (heat-.18)*2.2));
   sweat(g,lx-29,ly-6+6*puff,Math.min(.85,(heat-.55)*2.2));
-  // A small pale breath leaves the mouth on the downbeat. The mage exhales
-  // through the side of his whiskers, which cover his mouth.
+  // A small pale breath leaves the mouth on the downbeat.
   const t = (phase-.32)/.59;
   if (strain > .47 && t > 0 && t < 1) {
     g.save();
-    g.translate((f.mouth ? 149 : 174)+59*t,(f.mouth?.[1] ?? 173)+6-20*t*t);
+    g.translate(149+59*t,f.mouth[1]+6-20*t*t);
     g.scale(.37+.85*t,.37+.85*t);
     g.globalAlpha = Math.min(1,(strain-.47)*3)*Math.sin(Math.PI*t);
     const mist = new Path2D('M-18 1Q-12 0 -9 -4C-13 -15 -1 -20 5 -13C10 -23 26 -15 22 -5C33 2 24 15 14 10C10 18 -4 13 -3 7Z');
