@@ -1,9 +1,11 @@
 // 스킬 화면 오른쪽의 큰 영웅 그림. 영웅 색 판, 그림, 이름표가 차례로 밀려 들어오고 이름표는 마지막에 털썩 기운다.
-// 그림은 public/assets/cards/{영웅}.webp (2:3).
+// 그림은 public/assets/cards/{영웅}.webp (투명 배경, 2:3).
 import { tr } from '../i18n';
 import type { ClassId } from '../sim/types';
 
 const COLOR: Record<ClassId, string> = { sword: '#e23b30', archer: '#46a552', mage: '#7a55cf', priest: '#ffc93a' };
+// 왼쪽 영웅 아이콘의 배경색. 이름표와 아래쪽 판은 기존 직업 색을 쓴다.
+const PORTRAIT_BG: Record<ClassId, string> = { sword: '#92c0fa', archer: '#92e886', mage: '#faa448', priest: '#fee57b' };
 // 원화의 눈높이와 가로 중심(마법사는 찻잔 쪽으로 조금 이동). 낮은 카드에서도 얼굴 높이를 맞춘다.
 const EYES: Record<ClassId, [number, number]> = {
   sword: [.65, .29], archer: [.41, .245], mage: [.415, .27], priest: [.61, .28],
@@ -71,6 +73,8 @@ export class HeroCard {
     const art = (who: ClassId, lit: boolean, dx: number, glow: number): void => {
       const i = picture(who), p = plate(12, -14, dx);
       g.save(); g.clip(p);
+      g.fillStyle = PORTRAIT_BG[who];
+      g.fillRect(0, 0, w, this.high);
       if (i.complete && i.naturalWidth) {
         const [ex, ey] = EYES[who];
         const z = 1.19 + (this.still.matches ? 0 : .012 * Math.sin(clock() * 1.1)) + .05 * glow;
