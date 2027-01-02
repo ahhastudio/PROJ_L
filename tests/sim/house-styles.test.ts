@@ -12,6 +12,13 @@ describe('집 외장 해금', () => {
     expect(availableHouse('kr', goals)).toBe('original');
   });
 
+  it('처음 고른 언어의 집만 목표 없이 열리고, 다른 집의 조건은 그대로다', () => {
+    const goals = houseGoals(newProgress(), data, 'kr');
+    expect(Object.entries(goals).filter(([, g]) => g.unlocked).map(([id]) => id)).toEqual(['original', 'kr']);
+    expect(goals.jp).toEqual(houseGoals(newProgress(), data).jp);
+    expect(availableHouse('kr', goals)).toBe('kr');
+  });
+
   it('최고 거리 달성 직전과 달성 후를 구분한다', () => {
     const p = newProgress();
     p.bestDistance = 199.99;

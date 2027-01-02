@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Group, Mesh } from 'three';
-import { CAT_IDS } from '../../src/sim/cat-skins';
+import { CAT_IDS, newCat } from '../../src/sim/cat-skins';
 import { CatModel, SEATS, type CatPose } from '../../src/render/cat-model';
 import { YardCat } from '../../src/render/yard-cat';
 import { newProgress } from '../../src/sim/progress';
@@ -32,7 +32,7 @@ it('한 원본에서 갈아입혀도 마당의 털색과 귀는 변하지 않고
   expect(yard.update(p, false, 9)).toBe(false);
   expect(cat.group.visible).toBe(false);
   expect(yard.update(p, true, 3.5)).toBe(true);
-  p.cat = { since: 0, skin: 'ginger' };
+  p.cat = newCat();
   // 보고 있는 바로 앞에서는 비켜 걸어가 앉고, 돌아서면 따라온다
   const seat = () => Math.atan2(cat.group.position.x, -cat.group.position.z - 11.5);
   for (const aim of [-.29, 2.6]) {

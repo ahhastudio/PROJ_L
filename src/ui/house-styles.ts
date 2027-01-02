@@ -1,4 +1,4 @@
-import { bindAria, bindText, tr } from '../i18n';
+import { bindAria, bindText, currentLanguage, tr } from '../i18n';
 import { CAT_IDS, CAT_SKINS, isCatSkin, type CatSkin, type CatCollection } from '../sim/cat-skins';
 import { HOUSE_SKINS, type HouseSkin } from '../options';
 import { HousePreview } from '../render/house-preview';
@@ -8,6 +8,7 @@ import './codex.css';
 import './house-styles.css';
 
 const skins = Object.keys(HOUSE_SKINS) as HouseSkin[];
+const digits = (n: number) => n.toLocaleString(currentLanguage());
 const position = (skin: HouseSkin) => (skins.indexOf(skin) * 100 / (skins.length - 1)) + '%';
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, cls: string) {
@@ -154,9 +155,9 @@ export class HouseStyles {
     this.dialog.classList.toggle('has-cat', !!cats);
     if (cats) {
       this.catCount.textContent = cats.goals.filter(g => g.unlocked).length + ' / ' + cats.goals.length;
-      cats.goals.forEach(({ id, target, unlocked }, i) => {
+      cats.goals.forEach(({ id, label, target, unlocked }, i) => {
         const tile = this.catTiles[i];
-        tile.title = tr(CAT_SKINS[id]) + (unlocked ? '' : ' · ' + (target === 1 ? tr('Finish one shot with your cat') : tr('Finish {0} shots with your cat', target)));
+        tile.title = tr(CAT_SKINS[id]) + (unlocked ? '' : ' · ' + tr(label, digits(target)));
         tile.setAttribute('aria-label', tile.title);
         tile.classList.toggle('locked', !unlocked);
         tile.setAttribute('aria-current', String(id === cats.equipped));
@@ -189,16 +190,12 @@ export class HouseStyles {
     this.selected = skin;
     this.tiles.forEach((tile, i) => tile.setAttribute('aria-pressed', String(skins[i] === skin)));
     this.name.textContent = tr(cat ? CAT_SKINS[skin] : HOUSE_SKINS[skin]);
-    const goal = cat ? {
-      ...this.cats!.goals[CAT_IDS.indexOf(skin)],
-      label: 'Finish {0} shots with your cat',
-      value: this.cats!.runs,
-    } : this.goals[skin];
+    const goal = cat ? this.cats!.goals[CAT_IDS.indexOf(skin)] : this.goals[skin];
     this.requirement.hidden = goal.unlocked;
     this.apply.hidden = !goal.unlocked;
     if (!goal.unlocked) {
-      this.condition.textContent = cat && goal.target === 1 ? tr('Finish one shot with your cat') : tr(goal.label, goal.target);
-      this.progress.textContent = goal.target > 1 ? goal.value + ' / ' + goal.target : '';
+      this.condition.textContent = tr(goal.label, cat ? digits(goal.target) : goal.target);
+      this.progress.textContent = goal.target > 1 ? (cat ? digits(goal.value) + ' / ' + digits(goal.target) : goal.value + ' / ' + goal.target) : '';
       this.requirement.style.setProperty('--filled', (goal.value / goal.target * 100) + '%');
       this.requirement.classList.toggle('measured', goal.target > 1);
     }

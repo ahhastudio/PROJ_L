@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOUSE_SKINS, isHouseSkin, isLanguage, LANGUAGES, loadOptions, saveOptions } from '../../src/options';
+import { HOUSE_SKINS, isHouseSkin, isLanguage, LANGUAGE_HOME, LANGUAGES, loadOptions, saveOptions, systemLanguage } from '../../src/options';
 import { temporaryStorage } from '../../src/save/save';
 import zh from '../../src/data/zh-CN.json';
 import de from '../../src/data/de.json';
@@ -29,6 +29,24 @@ describe('언어 옵션', () => {
     }
     expect(isHouseSkin('constructor')).toBe(false);
     expect(isHouseSkin('en')).toBe(false);
+  });
+
+  it('처음 켜면 컴퓨터의 언어로 시작하고, 게임에 없는 언어는 다음 언어나 영어로 넘어간다', () => {
+    expect(systemLanguage(['ko-KR', 'en-US'])).toBe('ko');
+    expect(systemLanguage(['pt-PT'])).toBe('pt-BR');
+    expect(systemLanguage(['zh_TW'])).toBe('zh-CN');
+    expect(systemLanguage(['fr-FR', 'de-AT', 'en'])).toBe('de');
+    expect(systemLanguage(['fr'])).toBe('en');
+    expect(systemLanguage([])).toBe('en');
+  });
+
+  it('언어마다 다른 집이 하나씩 처음부터 열리고, 나중에 언어를 바꿔도 그 집은 남는다', () => {
+    expect(new Set(Object.values(LANGUAGE_HOME)).size).toBe(Object.keys(LANGUAGES).length);
+    const kv = temporaryStorage();
+    kv.setItem('lazyhero.options.v1', JSON.stringify({ language: 'ja' }));      // 이 기능이 없던 때의 설정
+    expect(loadOptions(kv).home).toBe('jp');
+    saveOptions(kv, { ...loadOptions(kv), language: 'de' });
+    expect(loadOptions(kv)).toMatchObject({ language: 'de', home: 'jp' });
   });
 
   it('지원하지 않는 언어와 상속 속성은 선택할 수 없다', () => {

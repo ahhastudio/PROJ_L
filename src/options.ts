@@ -24,8 +24,23 @@ export function isHouseSkin(value: unknown): value is HouseSkin {
   return typeof value === 'string' && Object.hasOwn(HOUSE_SKINS, value);
 }
 
+/** 언어마다 처음부터 열려 있는 집 */
+export const LANGUAGE_HOME: Record<Language, HouseSkin> = { en: 'us', de: 'de', es: 'es', 'pt-BR': 'br', tr: 'tr', ja: 'jp', 'zh-CN': 'cn', ko: 'kr' };
+
+/** 컴퓨터에서 쓰는 언어 가운데 게임에 있는 첫 언어. 없으면 영어 */
+export function systemLanguage(wanted: readonly string[] = globalThis.navigator?.languages ?? []): Language {
+  const codes = Object.keys(LANGUAGES) as Language[];
+  for (const want of wanted) {
+    const found = codes.find(code => code.split('-')[0] === want.toLowerCase().split(/[-_]/)[0]);
+    if (found) return found;
+  }
+  return 'en';
+}
+
 export interface Options {
   houseSkin: HouseSkin;
+  /** 처음 고른 언어의 집. 첫 공격 전까지는 언어를 따라 바뀌고, 그 뒤로는 그대로다 */
+  home: HouseSkin;
   language: Language;
   /** 마우스 감도 배율 */
   mouse: number;
@@ -39,7 +54,7 @@ export interface Options {
   skipScenes: boolean;
 }
 
-export const OPTION_RANGE: Record<Exclude<keyof Options, 'language' | 'houseSkin' | 'skipScenes'>, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1], music: [0, 1], ambience: [0, 1], uiVolume: [0, 1] };
+export const OPTION_RANGE: Record<Exclude<keyof Options, 'language' | 'houseSkin' | 'home' | 'skipScenes'>, readonly [number, number]> = { mouse: [0.3, 2], shake: [0, 1], volume: [0, 1], music: [0, 1], ambience: [0, 1], uiVolume: [0, 1] };
 export const SLIDERS = ['music', 'ambience', 'volume', 'uiVolume', 'mouse', 'shake'] as const;
 export const SLIDER_NAMES = {
   volume: 'Sound Effects', music: 'Music', ambience: 'Ambience', uiVolume: 'UI Sounds',
@@ -47,11 +62,14 @@ export const SLIDER_NAMES = {
 } as const;
 
 export function loadOptions(kv: KV): Options {
-  const out: Options = { language: 'en', houseSkin: 'original', mouse: 1, shake: 1, volume: .7, music: .7, ambience: .7, uiVolume: .7, skipScenes: false };
+  const out: Options = { language: 'en', houseSkin: 'original', home: 'us', mouse: 1, shake: 1, volume: .7, music: .7, ambience: .7, uiVolume: .7, skipScenes: false };
   try {
-    const o = JSON.parse(kv.getItem(KEY) ?? '{}') as Record<string, unknown> | null;
+    const saved = kv.getItem(KEY);
+    if (saved === null) out.language = systemLanguage();      // 처음 켰다
+    const o = JSON.parse(saved ?? '{}') as Record<string, unknown> | null;
     if (isHouseSkin(o?.houseSkin)) out.houseSkin = o.houseSkin;
     if (isLanguage(o?.language)) out.language = o.language;
+    out.home = isHouseSkin(o?.home) && o.home !== 'original' ? o.home : LANGUAGE_HOME[out.language];
     out.skipScenes = o?.skipScenes === true;
     // 기존 저장의 음소거 및 효과음 음량을 새 채널도 이어받는다.
     for (const k of SLIDERS) {

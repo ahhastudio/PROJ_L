@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAT_POUNCE, CAT_WIDTH, CatRunner, catBarred, catReach, dashSeconds, dashShare } from '../../src/sim/cat-dash';
 import { GAME_DATA } from '../../src/sim/data';
 import { corridorMonsters, toWorld } from '../../src/sim/field';
+import { newCat } from '../../src/sim/cat-skins';
 import { GoldRate } from '../../src/sim/gold-rate';
 import { Population } from '../../src/sim/population';
 import { applyRunResult, newProgress } from '../../src/sim/progress';
@@ -10,7 +11,7 @@ import { computeStats } from '../../src/sim/stats';
 import type { Launch, Progress, SimEvent } from '../../src/sim/types';
 
 const data = GAME_DATA, dt = 1 / data.balance.simHz;
-const grown = (): Progress => ({ ...newProgress(), bestDistance: 8000, wondersDone: ['bones'], cat: { since: 0, skin: 'ginger' } });
+const grown = (): Progress => ({ ...newProgress(), bestDistance: 8000, wondersDone: ['bones'], cat: newCat() });
 
 function run(bearing: number, chargeRatio = 1, p = grown(), steer = 0) {
   const launch: Launch = { ox: 0, oy: 11.5, bearing, chargeRatio, pitch: 0, dash: { d: 30, x: 7, reach: catReach(p, chargeRatio, data), hop: chargeRatio < 1 || undefined } };

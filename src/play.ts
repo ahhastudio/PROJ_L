@@ -1,5 +1,6 @@
 // 장면을 골라 바로 해 보는 미리보기(play.html). tools/play-file.mjs가 더블클릭으로 열리는 한 파일로 묶는다.
 // 실제 게임을 그대로 돌리고, 저장은 이번에 연 동안만 기억한다.
+import { newCat } from './sim/cat-skins';
 import './ui/ink.css';
 import './ui/journal.css';
 import './ui/battle.css';
@@ -36,7 +37,7 @@ const SCENES: Record<string, Scene> = {
   dance: { name: '춤추는 마당', about: '울타리가 뚫린 채로 한참 내버려 둔 집입니다. 공격하면 바로 그치고, 집이 무너지면 모두 돌아갑니다.', tip: '가만히 두면 춤추고, 공격하면 그칩니다.',
     levels: { sword_root: 3, house_wall: 10 }, best: 900, roads: [-1.1, 1.1, 0], warm: 150, top: true, run: true, idle: true },
   tree: { name: '고양이로 세계수 산책', about: '고양이가 되어 세계수 밑에서 시작합니다. 땅과 나무를 가까이에서 볼 수 있습니다.', tip: 'W로 걸어가면 납작한 버섯 셋을 차례로 뛰어오릅니다. 맨 위에서 가만히 두면 잠듭니다.',
-    levels: PARTY, best: 3200, stroll: true, ready: (p) => { p.cat = { skin: 'ginger', since: 0 }; p.wondersDone.push('bones'); } },
+    levels: PARTY, best: 3200, stroll: true, ready: (p) => { p.cat = newCat(); p.wondersDone.push('bones'); } },
   full: { name: '처음부터 하기', about: '타이틀 화면부터 평소처럼 플레이합니다.', tip: '' },
 };
 

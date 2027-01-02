@@ -110,7 +110,7 @@ import { TreeScreen } from './ui/tree';
 import { TitleMenu } from './ui/title';
 import { TitleSet } from './render/title-set';
 import { ARRIVE, LOUNGE, TitleTrip } from './render/title-trip';
-import { loadOptions, saveOptions } from './options';
+import { LANGUAGE_HOME, loadOptions, saveOptions } from './options';
 import { availableHouse, houseGoals, type HouseGoals } from './sim/house-styles';
 import { applyRelicCooldown, launchBoost, ownedRelics, relicFrom } from './sim/relics';
 import { Disco } from './render/disco';
@@ -123,7 +123,7 @@ import { CAMP_BOOM, CAMP_CHEER, CAMP_GIFT, CAMP_IN, CAMP_LEAVE, CAMP_SECONDS, CA
 import { minerRate, Takings } from './sim/dwarf-camp';
 import { CAT_HOP_POUNCE, CAT_POUNCE, CAT_WIDTH, catBarred, catReach, TREASURE, type CatRunner } from './sim/cat-dash';
 import { CatDashView, DASH_REST, HOP_REST } from './render/cat-dash';
-import { catCollection, equipCat, welcomeCat } from './sim/cat-skins';
+import { CAT_SKINS, catCollection, catRan, catVisited, equipCat, newCat, welcomeCat, type CatSkin } from './sim/cat-skins';
 import { HouseStyles } from './ui/house-styles';
 import { Codex, relicsUnseen, syncJournal } from './ui/codex';
 
@@ -678,7 +678,7 @@ export class Game {
       Object.assign(this.progress.levels, floodLevels(this.data, opts.floodPlace, opts.floodMax));
     }
     if (opts.fullTest) this.prepareFullTest();
-    this.houseGoals = houseGoals(this.progress, this.data);
+    this.houseGoals = this.readHouseGoals();
     const equipped = availableHouse(this.options.houseSkin, this.houseGoals);
     if (equipped !== this.options.houseSkin) {
       this.options.houseSkin = equipped;
@@ -1071,7 +1071,7 @@ export class Game {
     p.bestDistance = Math.max(p.bestDistance, this.data.balance.roadLength);
     p.wondersDone = p.wondersDone.filter(w => w !== 'bones');
     delete p.cat;
-    if (attack) { p.wondersDone.push('bones'); p.cat = { since: 0, skin: 'ginger' }; }
+    if (attack) { p.wondersDone.push('bones'); p.cat = newCat(); }
     this.catGift = false;
     this.giantCat.gone();
     this.yardCat.reset();
@@ -1261,6 +1261,7 @@ export class Game {
     if (paw && this.catReady) {
       const now = this.yardCat.spot;
       this.catFooting(now.wx, now.wy, dt);
+      this.newCats(catVisited(this.progress, now.wx, now.wy, this.data));
       if (this.fog.revealSegment(paw.wx, paw.wy, now.wx, now.wy, SHOT_REVEAL)) this.progress.fog = this.fog.encode();
     }
     const hurt = this.progress.cleanup.remaining > 0 || this.siege.house < .995 || this.siege.fence < .995;
@@ -1601,9 +1602,32 @@ export class Game {
     this.opts.onAchievements(ids);
   }
 
+  /** 처음 고른 언어의 집은 늘 열려 있다. 첫 공격 전에는 언어를 바꾸면 그 집도 바뀐다. */
+  private readHouseGoals(): HouseGoals {
+    const o = this.options, home = this.progress.runs ? o.home : LANGUAGE_HOME[o.language];
+    if (home !== o.home) { o.home = home; saveOptions(this.kv, o); }
+    return houseGoals(this.progress, this.data, home);
+  }
+
+  /** 고양이로 새 털옷을 얻었다. */
+  private newCats(skins: readonly CatSkin[], wait = .6): void {
+    if (!skins.length) return;
+    this.catNews = { wait, skins: [...this.catNews?.skins ?? [], ...skins] };
+    this.save();
+  }
+  /** 아직 알리지 않은 새 털옷. 달린 거리의 결산이 사라진 뒤에 알린다 */
+  private catNews?: { wait: number; skins: CatSkin[] };
+  private catNewsFrame(dt: number): void {
+    if (!this.catNews || (this.catNews.wait -= dt) > 0) return;
+    this.hud.cheer('New cat style!', this.catNews.skins.map(id => tr(CAT_SKINS[id])).join(' · '), false, 3.2);
+    this.audio.play('best', .5);
+    this.audio.play('catMeow', .5);
+    this.catNews = undefined;
+  }
+
   private save(): void {
     this.reportAchievements();
-    this.houseGoals = houseGoals(this.progress, this.data);
+    this.houseGoals = this.readHouseGoals();
     // 거인의 대검은 고양이가 물고 와서 내려놓을 때 알린다(makeGiantCat)
     const found = syncJournal(this.progress, this.data).filter(r => (r.source.kind !== 'wonder' || r.source.id !== 'bones') && !this.handed.has(r.id));
     // 볼거리의 유물은 장면 없이 얻어도 큰 카드로 보여 준다
@@ -1835,6 +1859,7 @@ export class Game {
   private opens(at: Launch): boolean { return !at.auto && !at.sky && !at.dash && at.chargeRatio > this.data.balance.input.rapid.ratio + .02; }
 
   private yardFrame(s: InputState, dt: number, interact: boolean): void {
+    this.catNewsFrame(dt);
     if (this.dragonLands(dt)) return;
     if (this.catLeaving && (this.catLeaving.left -= dt) <= 0) {
       this.catHome(this.catLeaving.cls);
@@ -1866,6 +1891,7 @@ export class Game {
       this.clearLock();
       this.stepX = this.stepY = 0;
       this.pauseYard();
+      this.houseGoals = this.readHouseGoals();
       this.houseStyles.open(this.options.houseSkin, this.houseGoals, catCollection(this.progress));
       return;
     }
@@ -3161,6 +3187,8 @@ export class Game {
     if (slept && this.progress.wondersDone.includes('bones')) this.catGift = true;
     if (result.wonders?.dragon === 'fallen') this.dragonFallen();
     else if (asleep && this.progress.dragon) this.dragonWoke();
+    const cat = run?.sim.cat;
+    if (run && cat) this.newCats(catRan(this.progress, cat.d - cat.dash.d, run.kills), 2.4);
     return bonus;
   }
 
@@ -4930,7 +4958,7 @@ export class Game {
     this.clearLock();
     Object.assign(this.progress, fresh);
     if (this.opts.fullTest) this.prepareFullTest();
-    this.houseGoals = houseGoals(this.progress, this.data);
+    this.houseGoals = this.readHouseGoals();
     this.options.houseSkin = 'original';
     saveOptions(this.kv, this.options);
     void this.world.setHouseSkin('original');
