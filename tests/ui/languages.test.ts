@@ -32,7 +32,8 @@ describe('언어 옵션', () => {
   });
 
   it('처음 켜면 컴퓨터의 언어로 시작하고, 게임에 없는 언어는 다음 언어나 영어로 넘어간다', () => {
-    expect(systemLanguage(['ko-KR', 'en-US'])).toBe('ko');
+    expect(systemLanguage(['ko-KR'])).toBe('en');
+    expect(systemLanguage(['ja-JP', 'en-US'])).toBe('ja');
     expect(systemLanguage(['pt-PT'])).toBe('pt-BR');
     expect(systemLanguage(['zh_TW'])).toBe('zh-CN');
     expect(systemLanguage(['fr-FR', 'de-AT', 'en'])).toBe('de');

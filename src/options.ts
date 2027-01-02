@@ -3,9 +3,10 @@ import type { KV } from './save/save';
 
 const KEY = 'lazyhero.options.v1';
 
+/** 한국에는 내지 않으므로 한국어는 고를 수 없다. 옮겨 둔 문구는 data/ko.json에 남아 있다 */
 export const LANGUAGES = {
   en: 'English', de: 'Deutsch', es: 'Español', 'pt-BR': 'Português (Brasil)',
-  tr: 'Türkçe', ja: '日本語', 'zh-CN': '简体中文', ko: '한국어 (타이틀)',
+  tr: 'Türkçe', ja: '日本語', 'zh-CN': '简体中文',
 } as const;
 export type Language = keyof typeof LANGUAGES;
 
@@ -25,7 +26,7 @@ export function isHouseSkin(value: unknown): value is HouseSkin {
 }
 
 /** 언어마다 처음부터 열려 있는 집 */
-export const LANGUAGE_HOME: Record<Language, HouseSkin> = { en: 'us', de: 'de', es: 'es', 'pt-BR': 'br', tr: 'tr', ja: 'jp', 'zh-CN': 'cn', ko: 'kr' };
+export const LANGUAGE_HOME: Record<Language, HouseSkin> = { en: 'us', de: 'de', es: 'es', 'pt-BR': 'br', tr: 'tr', ja: 'jp', 'zh-CN': 'cn' };
 
 /** 컴퓨터에서 쓰는 언어 가운데 게임에 있는 첫 언어. 없으면 영어 */
 export function systemLanguage(wanted: readonly string[] = globalThis.navigator?.languages ?? []): Language {

@@ -2,7 +2,6 @@ import de from './data/de.json';
 import es from './data/es.json';
 import ptBR from './data/pt-BR.json';
 import trTR from './data/tr.json';
-import ko from './data/ko.json';
 import ja from './data/ja.json';
 import zhCN from './data/zh-CN.json';
 import type { Language } from './options';
@@ -10,7 +9,7 @@ import type { Language } from './options';
 // 영어 원문을 키로 사용한다. 번역이 없는 새 문구는 원문으로 표시한다.
 let language: Language = 'en';
 const messages: Record<Language, Readonly<Record<string, string>>> = {
-  en: {}, de, es, 'pt-BR': ptBR, tr: trTR, ja, 'zh-CN': zhCN, ko,
+  en: {}, de, es, 'pt-BR': ptBR, tr: trTR, ja, 'zh-CN': zhCN,
 };
 
 export function currentLanguage(): Language { return language; }
