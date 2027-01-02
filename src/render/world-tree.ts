@@ -4,10 +4,13 @@ import { Plant } from './canopy';
 import { BEE_GIFT, ElfCrowd, RelicGift, TREE_DECK, TREE_SECONDS } from './elves';
 import { box, cyl, limb, merge, part } from './models';
 import { ball, body, rnd, wonderMesh, type Geo } from './wonder-parts';
+import { TreeGrove } from './tree-grove';
 import type { WonderState } from './wonders';
 
 const { sin, cos, PI } = Math;
 const TAU = PI * 2;
+/** 모형 한 칸의 미터 */
+export const TREE_SIZE = 2.2;
 type Tint = [number, number];
 const jade: Tint = [0x124a49, 0x62c759], lime: Tint = [0x267043, 0xbade42], sun: Tint = [0x76a428, 0xffdf48];
 const bark: Tint = [0x4c2330, 0xc47a3e], honey = 0xffbd43, umber = 0x562934, timber = 0x9e512c;
@@ -80,7 +83,7 @@ function grove(g: T.Group) {
     const y = s<0 ? left : right;
     tree.limb([[0,31,0,28],[s*69,46,8,18],[s*108,y-40,16,13],[126*s,y-8,23,9]],12,bark);
   }
-  g.add(wonderMesh(tree.geometry(),1.22,'wood'),wonderMesh(crown.geometry(),1.36,'leaves'),wonderMesh(ground.geometry(),.64,'leaves'));
+  g.add(wonderMesh(tree.geometry(),1.22,'wood',true),wonderMesh(crown.geometry(),1.36,'leaves',true),wonderMesh(ground.geometry(),.64,'leaves',true));
 }
 
 function village(g: T.Group) {
@@ -173,7 +176,7 @@ function village(g: T.Group) {
     trim.push(part(cyl(4,7,4,7),0xbb6324,{x,y,z}));
     windows[i%4].push(part(new T.OctahedronGeometry(6),0xffdb54,{x,y:y-6,z,sy:1.62}));
   }
-  g.add(body(wood,.69),body(trim,.47),wonderMesh(plants.geometry(),.43,'leaves'));
+  g.add(body(wood,.69,undefined,true),body(trim,.47,undefined,true),wonderMesh(plants.geometry(),.43,'leaves',true));
   const light = new T.MeshBasicMaterial({vertexColors:true,fog:false});
   return windows.map(panes=>{
     const mesh = new T.Mesh(merge(panes),light);
@@ -189,13 +192,16 @@ export function worldTree() {
   for (const mesh of group.children) {
     if (mesh instanceof T.Mesh && mesh.material instanceof T.MeshToonMaterial) mesh.material.defines!.INK_TREE_VILLAGE = 1;
   }
+  // 나무 밑의 숲은 미터로 짓는다. 나무 모형이 차지한 땅은 비운다
+  const woods = new TreeGrove(group.children.filter((o): o is T.Mesh => o instanceof T.Mesh), TREE_SIZE);
+  woods.root.scale.setScalar(1 / TREE_SIZE);
   const gift = new RelicGift('world_tree_bow',[0,53,105],[0,73,109],34);
   const petals = new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial({color:0xffdb50,fog:false}),56);
   const p = new T.Object3D();
   petals.frustumCulled = false;
-  group.add(elves.root,gift.root,petals);
+  group.add(elves.root,gift.root,petals,woods.root);
   return {
-    group, prepare: () => elves.prepare(),
+    group, tick: (t: number, camera: T.Camera) => woods.update(t, camera), prepare: () => elves.prepare(),
     pose(state: WonderState,k:number) {
       const t = k*TREE_SECONDS, show = state==='fallen' && k<1;
       lights.forEach((lamp,i)=>lamp.visible=i===0 || (state==='fallen' && t>i*.22));

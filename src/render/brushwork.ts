@@ -336,11 +336,47 @@ export const MASONRY = /* glsl */ `
   float closeGrain = 1.-smoothstep(1.6,5.2,length(fwidth(vRest)));
   outgoingLight *= 1. - .31*smoothstep(.62,.72,barkGrain)*closeGrain;
   outgoingLight += diffuseColor.rgb * vec3(.26,.17,.06)*smoothstep(.61,.7,1.-barkGrain);
+  {
+  // 껍질: 굵은 골과 잔골을 새기고 해 쪽 모서리를 밝힌다. 위를 보는 면과 밑동에는 이끼가 낀다
+  float px = length(fwidth(vRest)), barkNear = 1. - smoothstep(.5, 2.4, px), barkMid = 1. - smoothstep(1.6, 5.5, px), wood = smoothstep(.0, .05, diffuseColor.r - diffuseColor.g);
+  vec3 bp = vRest * vec3(.27, .05, .27); bp.xz += .35 * sin(bp.y * 2.3 + bp.zx * 1.7);
+  float ridge = abs(inkNoise(bp) - .5), lip = abs(inkNoise(bp + vec3(.07, .03, .07)) - .5);
+  vec3 tp = vRest * vec3(.95, .17, .95); tp.xz += .4 * sin(tp.y * 2.1 + tp.zx);
+  float crack = abs(inkNoise(tp) - .5);
+  outgoingLight *= 1. - .56 * (1. - smoothstep(.035, .06, ridge)) * barkMid * wood;
+  outgoingLight += diffuseColor.rgb * .55 * smoothstep(.035, .06, ridge) * (1. - smoothstep(.06, .10, lip)) * barkMid * wood * (1. - .7 * shade);
+  outgoingLight *= 1. - .34 * (1. - smoothstep(.03, .06, crack)) * barkNear * wood;
+  float mossy = smoothstep(.0, .55, vInkN.y) * .25 + .17 * (1. - smoothstep(5., 90., vRest.y)) + .30 * (inkNoise(vRest * vec3(.06, .045, .06)) - .5) * 2. + .10 * (inkNoise(vRest * .5) - .5);
+  float mossOn = smoothstep(.24, .27, mossy) * wood;
+  vec3 mossC = mix(vec3(.045, .105, .020), vec3(.105, .185, .026), smoothstep(.52, .56, inkNoise(vRest * .34) * .6 + .4 * inkNoise(vRest * 1.1)));
+  outgoingLight = mix(outgoingLight, mossC * mix(vec3(1.5, 1.4, 1.1), vec3(.42, .55, .72), shade) * 1.35, mossOn * .92);
+  outgoingLight *= 1. - .35 * smoothstep(.20, .24, mossy) * (1. - smoothstep(.24, .27, mossy)) * wood * barkMid;
+  }
 #endif
 #ifdef INK_CROWN
   float dapples = inkNoise(vRest*vec3(.075,.13,.075));
   float crownDetail = 1.-smoothstep(2.,9.,length(fwidth(vRest)));
   outgoingLight *= 1.-.22*smoothstep(.63,.72,dapples)*crownDetail;
   outgoingLight += diffuseColor.rgb*vec3(.28,.24,.09)*smoothstep(.64,.75,1.-dapples)*crownDetail;
+  {
+  // 겹겹이 포갠 잎: 가장 정면인 축으로 눕혀 보고, 위에 놓인 잎이 아래 잎에 그늘을 드리운다
+  vec3 face = abs(vInkN); vec2 lq = (face.y > face.x && face.y > face.z ? vRest.xz : face.x > face.z ? vRest.zy : vRest.xy) / 5.2;
+  float lw = length(fwidth(vRest)) / 5.2, leafy = (1. - smoothstep(.14, .5, lw)) * smoothstep(.0, .05, max(diffuseColor.g - diffuseColor.b, diffuseColor.r - diffuseColor.b));
+  if (leafy > 0.) {
+    vec2 cell = floor(lq); float best = -1., dBest = 1., rib = 1., own = 0., under = 0.;
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+      vec2 g = cell + vec2(float(x), float(y)); float h = inkHash(vec3(g, 3.)), k = inkHash(vec3(g, 11.)), a = (h - .5) * 2.6;
+      vec2 o = lq - g - .5 - (vec2(h, k) - .5) * .7; o = mat2(vec2(cos(a), -sin(a)), vec2(sin(a), cos(a))) * o; o.y += .12;
+      float d = length(vec2(abs(o.x) + .34, o.y * .74)) - .66, z = inkHash(vec3(g, 29.));
+      if (d < 0. && z > best) { best = z; dBest = d; rib = abs(o.x); own = k; }
+      under = max(under, (1. - smoothstep(0., .16, d)) * z);
+    }
+    float fine = 1. - smoothstep(.05, .2, lw);
+    float tone = best < 0. ? .52 : mix(.80, 1.24, floor(own * 3.) / 2.) * (1. - .32 * smoothstep(-.075, -.03, dBest)) * (1. - .2 * (1. - smoothstep(.014, .034, rib)) * fine);
+    if (best >= 0. && under > best + .02) tone *= .84;
+    outgoingLight *= mix(1., tone, leafy);
+    outgoingLight += diffuseColor.rgb * vec3(.30, .26, .05) * leafy * step(.72, own) * step(0., best) * (1. - shade);
+  }
+  }
 #endif
 `;

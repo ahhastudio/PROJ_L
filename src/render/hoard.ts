@@ -6,8 +6,8 @@ import { addOutline } from './toon';
 import { rnd } from './wonder-parts';
 
 type V = THREE.Vector3;
-type Color = readonly [number, number, number, number];
-interface Spot { at: THREE.Matrix4; own: Color }
+export type Color = readonly [number, number, number, number];
+export interface Spot { at: THREE.Matrix4; own: Color }
 /** 더미의 꼭짓점 수(세 점씩): 비탈, 큰 금화 하나와 그 수, 보석 하나와 그 수 */
 const MOUND = 1920, COIN = 108, COINS = 120, GEM = 24, GEMS = 16, TAU = Math.PI * 2;
 /** 이보다 멀면 작은 것은 그리지 않는다(m) */
@@ -59,7 +59,7 @@ const GOLD: Color = [1, .5, .05, 1], WOOD = srgb(.46, .24, .13, .25), DARK = srg
 const jewel = (i: number): Color => [...JEWELS[i % JEWELS.length], .75];
 
 /** 면마다 법선을 갖는 삼각형 모음 */
-class Shape {
+export class Shape {
   private readonly p: number[] = [];
   private readonly n: number[] = [];
   private readonly c: number[] = [];
@@ -133,7 +133,7 @@ class Shape {
     return g;
   }
 }
-const shape = (make: (s: Shape) => void): THREE.BufferGeometry => { const s = new Shape(); make(s); return s.geo(); };
+export const shape = (make: (s: Shape) => void): THREE.BufferGeometry => { const s = new Shape(); make(s); return s.geo(); };
 
 const coin = (around: number, fine: boolean): THREE.BufferGeometry => shape(s => s.lathe(fine
   ? [[0, -.18], [.8, -.18], [.84, -.215], [.965, -.215], [1, -.18], [1, .18], [.965, .215], [.84, .215], [.8, .18], [0, .18]]

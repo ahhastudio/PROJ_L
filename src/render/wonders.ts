@@ -7,14 +7,15 @@ import { DragonView } from './dragon-view';
 import { NEST_SIZE } from './hill';
 import { Hoard, pile } from './hoard';
 import { DwarfCampView } from './dwarf-camp';
-import { worldTree } from './world-tree';
+import { groveHeight } from './tree-grove';
+import { TREE_SIZE, worldTree } from './world-tree';
 import { box, cone, cyl, glowing, limb, part } from './models';
 import { simToWorld, type Stage } from './scene';
 import { ball, body, Burst, fract, mountain, rnd, type Geo } from './wonder-parts';
 
 export interface WonderSpot { id: WonderId; x: number; y: number; /** 둘레를 비우는 반지름 */ r: number; size: number; }
 const LOOK: Record<WonderId, Pick<WonderSpot, 'r' | 'size'>> = {
-  tree: { r: 290, size: 2.2 },
+  tree: { r: 290, size: TREE_SIZE },
   dwarf: { r: 190, size: 1 },
   dragon: { r: 525, size: NEST_SIZE },
   bones: { r: 440, size: 1.8 },
@@ -152,19 +153,27 @@ export class Wonders {
   private readonly pieces: Record<WonderId, Piece>;
   /** 자든 날든 용은 하나뿐이다 */
   readonly dragon: DragonView;
-  /** (동, 북)의 땅 높이(m): 용의 보물 더미. 그 밖은 0 */
+  /** (동, 북)의 땅 높이(m): 용의 보물 더미와 세계수 밑의 버섯. 그 밖은 0 */
   readonly ground: (wx: number, wy: number) => number;
   /** 드워프 야영지 */
   readonly camp = new DwarfCampView();
+  /** 고양이를 조종하는 중: 나무 바로 밑에서도 나무를 그린다 */
+  strolling = false;
+  private readonly tickTree: (t: number, camera: THREE.Camera) => void;
   private readonly tickNest: (t: number, camera?: THREE.Camera) => void;
   private readonly v = new THREE.Vector3();
 
   constructor(stage: Stage) {
     const nest = dragonNest();
     this.tickNest = nest.tick;
-    this.ground = nest.ground;
+    const tree = worldTree(), at = WONDERS.find((w) => w.id === 'tree')!, yaw = Math.atan2(-at.x, at.y), c = Math.cos(yaw), n = Math.sin(yaw);
+    this.tickTree = tree.tick;
+    this.ground = (wx, wy) => {
+      const dx = wx - at.x, dz = at.y - wy;
+      return Math.hypot(dx, dz) < 400 ? groveHeight(dx * c - dz * n, dx * n + dz * c) : nest.ground(wx, wy);
+    };
     this.dragon = new DragonView(stage);
-    this.pieces = { tree: worldTree(), dwarf: { group: this.camp.group, pose: () => undefined }, dragon: nest, bones: giantBones() };
+    this.pieces = { tree, dwarf: { group: this.camp.group, pose: () => undefined }, dragon: nest, bones: giantBones() };
     for (const w of WONDERS) {
       const g = this.pieces[w.id].group;
       simToWorld(w.x, w.y, g.position, 0);
@@ -200,7 +209,7 @@ export class Wonders {
   update(t: number, camera: THREE.Camera): void {
     // 땅으로 쏜 공격을 따라 줄기를 지나는 동안은 세계수를 그리지 않는다
     const { group } = this.pieces.tree, at = group.getWorldPosition(this.v), eye = camera.position;
-    group.visible = eye.y - at.y > 420 || Math.hypot(eye.x - at.x, eye.z - at.z) > 330;
-    this.tickNest(t, camera); this.dragon.update(t); this.camp.update(t, camera);
+    group.visible = this.strolling || eye.y - at.y > 420 || Math.hypot(eye.x - at.x, eye.z - at.z) > 330;
+    this.tickTree(t, camera); this.tickNest(t, camera); this.dragon.update(t); this.camp.update(t, camera);
   }
 }

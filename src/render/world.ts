@@ -156,6 +156,7 @@ export class World {
     this.wards.update(t);
     this.sea.update(t);
     this.landmarks.update(t);
+    this.wonders.strolling = keep > 0;
     this.wonders.update(t, stage.camera);
     this.updateVeil(t, focusX, focusY);
     const pulse = 0.85 + Math.sin(t * 3) * 0.15;

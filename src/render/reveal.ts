@@ -14,7 +14,9 @@ export function reveal(scene: T.Object3D): () => void {
     // 셰이더와 버퍼는 한 삼각형, 한 인스턴스만 그려도 준비된다. 여러 재질의 구간은 모두 유지한다.
     if (o instanceof T.InstancedMesh && o.count !== 1 && o.instanceMatrix.count) {
       const count = o.count;
-      o.count = 1; undo.push(() => { o.count = count; });
+      const sphere = o.boundingSphere; o.count = 1;
+      // 하나만 그리는 동안 잰 범위가 남으면, 그 하나가 화면을 벗어날 때 전부 사라진다
+      undo.push(() => { o.count = count; o.boundingSphere = sphere; });
     }
     const g = (o as T.Mesh).geometry as T.InstancedBufferGeometry | undefined;
     if (g?.isInstancedBufferGeometry && g.instanceCount !== 1) {

@@ -46,12 +46,12 @@ export class Burst {
 
 type Finish = 'wood' | 'leaves' | 'stone' | 'bone' | 'scale';
 
-export function body(parts: Geo[], outline = 1.2, finish?: Finish): THREE.Mesh {
-  return wonderMesh(merge(parts.map(p => p.index ? p.toNonIndexed() : p)), outline, finish);
+export function body(parts: Geo[], outline = 1.2, finish?: Finish, giant = false): THREE.Mesh {
+  return wonderMesh(merge(parts.map(p => p.index ? p.toNonIndexed() : p)), outline, finish, giant);
 }
 
 /** 수관처럼 조각마다 그을 윤곽과 매끄러운 법선을 미리 정한 형상은 그대로 쓴다. */
-export function wonderMesh(geometry: Geo, outline: number, finish?: Finish): THREE.Mesh {
+export function wonderMesh(geometry: Geo, outline: number, finish?: Finish, giant = false): THREE.Mesh {
   const m = new THREE.Mesh(geometry, toonMaterial(0xffffff, { vertexColors: true }));
   if (DETAILED && finish) {
     const defs = m.material.defines!;
@@ -72,7 +72,7 @@ export function wonderMesh(geometry: Geo, outline: number, finish?: Finish): THR
         #endif
       #endif`);
   };
-  addOutline(m, outline);
+  addOutline(m, outline, undefined, giant);
   m.castShadow = false;           // 그림자 지도보다 훨씬 크다
   return m;
 }

@@ -3,6 +3,7 @@ import { brushRandom, DETAILED, ILLUSTRATED } from './art-direction';
 // R=풀, G=흙, B=큰 얼룩. 자리는 메시의 로컬 좌표(= sim 세계 좌표)라 떠다니는 원점이 움직여도 미끄러지지 않고,
 // 멀리서는 밉맵이 평균(0.5 → ×1)으로 모여 무늬가 저절로 사라진다. 파일이 없으면 ×1(무늬 없음)로 남는다.
 import * as THREE from 'three';
+import { LITTER_HELPERS, LITTER_PAINT } from './ground-litter';
 import { TERRAIN_PAINT, strataMap } from './landforms';
 import { THEMES, ZONES, type Weights } from './palettes';
 
@@ -97,7 +98,7 @@ function illustratedGround(field: boolean, terrain: boolean, trail = false): str
       grass += vec3(.006,.019,.045)*(1.-patchTone);
       diffuseColor.rgb = mix(diffuseColor.rgb,grass,green);
       diffuseColor.rgb *= 1. + brush * nearDetail * .92;
-      ${terrain ? TERRAIN_PAINT : ''}
+      ${terrain ? TERRAIN_PAINT + LITTER_PAINT : ''}
       ` : 'diffuseColor.rgb *= 1. + brush * nearDetail * 1.42;'}
     ` : `
       float u = abs(vRoadSide);
@@ -164,7 +165,7 @@ export function groundDetail<M extends THREE.Material>(mat: M, kind: 'field' | '
     const paint = (bare ? 'if (length(vGroundPos) < uBare) discard;\n' : '') + (ILLUSTRATED ? illustratedGround(field, terrain, kind === 'trail') : GLSL.replace('SOIL', field ? 'vSoil' : '1.0'));
     shader.vertexShader = `${attribute}\n${vary}${shader.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvGroundPos = position.xz; ${assign}`);
-    shader.fragmentShader = `${samplers}\n${vary}${shader.fragmentShader}`
+    shader.fragmentShader = `${samplers}\n${vary}${terrain && ILLUSTRATED ? LITTER_HELPERS : ''}${shader.fragmentShader}`
       .replace('#include <color_fragment>', `#include <color_fragment>\n${paint}`);
   };
   mat.customProgramCacheKey = () => `ground-${kind}${bare ? '-bare' : ''}`;

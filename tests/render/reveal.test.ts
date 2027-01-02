@@ -29,3 +29,16 @@ it('공유 형상은 한 삼각형만 예행하고 구간과 무리 수를 돌�
   expect(g.drawRange).toEqual({ start: 6, count: 300 });
   expect([crowd.count, g.instanceCount, crowd.geometry.drawRange.count]).toEqual([100, 200, Infinity]);
 });
+
+it('하나만 그리는 동안 잰 범위를 남기지 않는다', async () => {
+  const THREE = await import('three'), { reveal: show } = await import('../../src/render/reveal');
+  const many = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2);
+  many.setMatrixAt(0, new THREE.Matrix4());
+  many.setMatrixAt(1, new THREE.Matrix4().setPosition(100, 0, 0));
+  const back = show(many);
+  many.computeBoundingSphere();
+  back();
+  many.boundingSphere ?? many.computeBoundingSphere();
+  expect(many.count).toBe(2);
+  expect(many.boundingSphere!.radius).toBeGreaterThan(50);
+});
