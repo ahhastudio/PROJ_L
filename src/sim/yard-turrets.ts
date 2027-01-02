@@ -3,6 +3,7 @@
 import { NO_DEVICE, clockSpec, fanSpec, pillowSpec, sprinklerSpec } from './devices';
 import { classOf, copyOf, itemOf, ownedInstances } from './instances';
 import { killMonster } from './projectiles';
+import { bearingOff } from './yard-rails';
 import type { SofaLine } from './yard-hazards';
 import type { YardVisitors } from './yard-visitors';
 import { CLASS_ORDER, type ClassId, type GameData, type ItemId, type Monster, type PartyStats, type Progress, type SimEvent } from './types';
@@ -20,7 +21,7 @@ const FIRST: Record<string, [number[], number]> = { sofa: [[16, -58, 74], 20], f
 export interface Spot { x: number; y: number }
 export interface Post extends Spot { facing: number }
 export interface Solid extends Spot { r: number }
-export interface Turret extends Spot { key: string; item: ItemId; copy: number; facing: number; wait: number; ring: number; rest: number }
+export interface Turret extends Spot { key: string; item: ItemId; copy: number; facing: number; wait: number; ring: number; rest: number; /** 선풍기가 쓰러질 때까지 노리는 손님 */ mark?: Monster | null }
 
 export class YardTurrets {
   /** 피해를 적용한 직후의 대상과 충격 방향. 같은 손님이 판마다 다른 번호를 쓸 수 있다. */
@@ -223,8 +224,10 @@ export class YardTurrets {
         }
       } else if (t.item === 'fan') {
         for (; t.wait <= 0; t.wait += F.interval) {
-          // 부채꼴 안의 가장 가까운 손님 쪽 직선에서 가까운 순서로 맞힌다
-          const mark = yard.nearest(t.x, t.y, F.range, 0, t.facing, F.half);
+          // 노리던 손님이 쓰러지거나 부채꼴을 벗어나면 가장 가까운 손님으로 바꾸고, 그 직선에서 가까운 순서로 맞힌다
+          const was = t.mark, held = was?.alive && Math.hypot(was.wx - t.x, was.wy - t.y) < F.range
+            && Math.abs(bearingOff(Math.atan2(was.wx - t.x, was.wy - t.y), t.facing)) <= F.half;
+          const mark = t.mark = held ? was : yard.nearest(t.x, t.y, F.range, 0, t.facing, F.half);
           if (!mark) { t.wait = .15; break; }
           const dist = Math.max(1e-6, Math.hypot(mark.wx - t.x, mark.wy - t.y)), ax = (mark.wx - t.x) / dist, ay = (mark.wy - t.y) / dist;
           const line = yard.guests.flatMap(({ monster: m }) => {

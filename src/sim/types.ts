@@ -119,7 +119,7 @@ export interface Balance {
             pillow: { interval: number; range: number; minRange: number; speed: number; radius: number; share: number; shareLevel: number };
             clock: { trigger: number; delay: number; radius: number; share: number; shareLevel: number; rest: number };
             /** 게틀링: 바라보는 쪽 ±half 안의 가장 가까운 적을 interval초마다 쏜다. 탄은 width(m) 폭의 직선으로 1+관통 마리를 맞힌다 */
-            fan: { interval: number; range: number; rangeLevel: number; half: number; width: number; share: number; shareLevel: number };
+            fan: { interval: number; range: number; rangeLevel: number; half: number; width: number; hits: number; share: number; shareLevel: number };
             /** 소파: 막는 칸 수(레벨마다 cellsLevel칸씩, 내림), 집에서 떨어져야 하는 거리(m) */
             sofa: { cells: number; cellsLevel: number; minHouse: number };
             /** 스프링클러: 둘레(m, 레벨마다 radiusLevel), 둘레 안 걷는 속도 배율(레벨마다 slowLevel씩 더 느리게), 벗어난 뒤에도 느린 초 */

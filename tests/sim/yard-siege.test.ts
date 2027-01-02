@@ -507,3 +507,24 @@ it('가시로 쓰러진 손님과 그 처치 보상을 짝지어 한 번씩 전�
   }
   expect(victims.size).toBeGreaterThanOrEqual(2);
 });
+
+it('선풍기는 노린 손님이 쓰러질 때까지 쏘고, 한 발이 여럿을 뚫어 길 앞 무리를 줄인다', () => {
+  const p = newProgress(), { guests } = yard();
+  p.levels.item_fan = 1;
+  const stats = computeStats(p, data), gear = new YardTurrets(data, () => p);
+  gear.sync(stats);
+  gear.place('fan', 0, 11);
+  gear.turn('fan', 0);
+  const fan = gear.turrets[0], crowd = guests.guests.map((g) => g.monster).slice(0, 5);
+  for (const g of guests.guests) g.monster.alive = false;
+  crowd.forEach((m, i) => Object.assign(m, { alive: true, hp: 100, maxHp: 100, vulnerable: 1, waveZone: undefined, wx: 0, wy: fan.y + 10 + i * 2 }));
+  const shoot = (shots: number) => { fan.wait = 0; gear.step((shots - .5) * data.balance.raid.items.fan.interval, guests, stats, false); };
+  shoot(1);
+  expect(crowd.map((m) => m.hp < 100)).toEqual([true, true, true, false, false]);
+  // 더 가까운 손님이 끼어들어도 노리던 손님을 놓지 않는다
+  Object.assign(crowd[4], { wx: 4, wy: fan.y + 7 });
+  shoot(1);
+  expect(crowd[4].hp).toBe(100);
+  shoot(12);
+  expect(crowd[0].alive).toBe(false);
+});

@@ -178,18 +178,18 @@ describe('습격 물건', () => {
       const sim = raid(0, 3);
       const f = sim.positionOf('fan'), facing = sim.facingOf('fan');
       sim.monsters.forEach((m, i) => {
-        m.alive = i < 4;
+        m.alive = i < 7;
         m.wx = f.x + Math.sin(facing) * (8 + 2 * i); m.wy = f.y + Math.cos(facing) * (8 + 2 * i);
         m.hp = m.maxHp = 1e9;
       });
       const stats = kit({ fan: 1 });
       stats.device = { ...stats.device!, pierce };
       // 첫 발만
-      for (let i = 0; i < 40 && !sim.monsters.slice(0, 4).some(m => m.hp < 1e9); i++) sim.step(stats, DT);
-      return sim.monsters.slice(0, 4).filter(m => m.hp < 1e9).length;
+      for (let i = 0; i < 40 && !sim.monsters.slice(0, 7).some(m => m.hp < 1e9); i++) sim.step(stats, DT);
+      return sim.monsters.slice(0, 7).filter(m => m.hp < 1e9).length;
     };
-    expect(hit(0)).toBe(1);
-    expect(hit(2)).toBe(3);
+    expect(hit(0)).toBe(I.fan.hits);
+    expect(hit(2)).toBe(I.fan.hits + 2);
   });
 
   it('베개 곡사포는 최소 사거리 안의 적은 쏘지 않는다', () => {

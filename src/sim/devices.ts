@@ -20,11 +20,11 @@ export function clockSpec(I: Items, level: number, d: DeviceStats = NO_DEVICE) {
     share: (C.share + C.shareLevel * above(level)) * d.power };
 }
 
-/** 선풍기 게틀링: 짧은 사거리, 빠른 연사, 직선으로 1+pierce마리를 뚫는 작은 탄. */
+/** 선풍기 게틀링: 짧은 사거리, 빠른 연사, 직선으로 hits+pierce마리를 뚫는 작은 탄. */
 export function fanSpec(I: Items, level: number, d: DeviceStats = NO_DEVICE) {
   const F = I.fan;
   return { interval: F.interval * d.speed, range: (F.range + F.rangeLevel * above(level)) * d.range, half: F.half, width: F.width,
-    share: (F.share + F.shareLevel * above(level)) * d.power, hits: 1 + Math.max(0, Math.round(d.pierce)) };
+    share: (F.share + F.shareLevel * above(level)) * d.power, hits: F.hits + Math.max(0, Math.round(d.pierce)) };
 }
 
 /** 스프링클러: 둘레 안의 적이 느리게 걷고, 벗어나도 linger초 동안 느리다. */

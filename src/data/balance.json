@@ -35,7 +35,7 @@
     "frame": { "anchorX": 0, "anchorY": -0.34, "chestHeight": 1.1, "depth": 6.5, "dolly": 1, "minDepth": 2.3, "minEyeHeight": 0.25, "pitchSink": 0.45,
       "phone": { "minAspect": 2, "anchorX": 0, "anchorY": -0.3 },
       "zoomCenter": 0.7, "bound": { "radius": 13.4, "minScale": 0.6, "spread": 0.9 } } },
-  "fastForward": { "rampSeconds": 1.5, "maxScale": 30, "slowAfterSeconds": 25, "slowBoost": 4 },
+  "fastForward": { "rampSeconds": 1, "maxScale": 30, "slowAfterSeconds": 25, "slowBoost": 4 },
   "spectacle": {
     "tierLevels": [0, 2, 5, 10, 18],
     "shake": 1,
@@ -80,7 +80,7 @@
     "items": {
       "pillow": { "interval": 2.4, "range": 120, "minRange": 14, "speed": 32, "radius": 5, "share": 0.3, "shareLevel": 0.1 },
       "clock": { "trigger": 9, "delay": 1, "radius": 12, "share": 0.5, "shareLevel": 0.15, "rest": 18 },
-      "fan": { "interval": 0.12, "range": 36, "rangeLevel": 3, "half": 0.6, "width": 1.2, "share": 0.035, "shareLevel": 0.01 },
+      "fan": { "interval": 0.12, "range": 36, "rangeLevel": 3, "half": 0.6, "width": 1.2, "hits": 3, "share": 0.12, "shareLevel": 0.03 },
       "sofa": { "cells": 3, "cellsLevel": 0.5, "minHouse": 27 },
       "sprinkler": { "radius": 14, "radiusLevel": 2, "slow": 0.6, "slowLevel": 0.05, "linger": 1.5 }
     },
